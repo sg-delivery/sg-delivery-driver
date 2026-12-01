@@ -1,0 +1,145 @@
+// Supabase PostgREST client. Publishable (anon) key ONLY, sent in the
+// `apikey` header — never in `Authorization` (a Publishable key sent as a
+// bearer token returns 401). Never accept, store, log or transmit a
+// service_role / Secret key here.
+const store = require('./store');
+
+const SUPABASE_URL = process.env.SUPABASE_URL || 'https://odoayumfghogyxpruvzy.supabase.co';
+
+// Env var takes precedence over the saved key (deploy-time override).
+function getKey() {
+  return process.env.SUPABASE_PUBLISHABLE_KEY || store.get('supabase_publishable_key') || '';
+}
+
+function keyHint(key) {
+  return key ? key.slice(-4) : '';
+}
+
+// Refuse anything that looks like a Supabase Secret / service_role key.
+// Publishable keys are `sb_publishable_...` or a legacy JWT with role "anon".
+function classifyKey(key) {
+  if (!key || typeof key !== 'string') return { ok: false, reason: 'empty' };
+  const k = key.trim();
+  if (k.startsWith('sb_secret_')) {
+    return { ok: false, reason: 'secret', message: 'That looks like a Supabase Secret (service_role) key. This app must never hold a Secret key — it would bypass all database security. Please paste the Publishable key instead (it starts with sb_publishable_).' };
+  }
+  if (k.startsWith('sb_publishable_')) return { ok: true, kind: 'publishable' };
+  // Legacy JWT form: three base64url segments, payload contains role.
+  const parts = k.split('.');
+  if (parts.length === 3) {
+    try {
+      const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
+      if (payload.role === 'anon') return { ok: true, kind: 'jwt-anon' };
+      if (payload.role === 'service_role') {
+        return { ok: false, reason: 'secret', message: 'That is a Supabase service_role key. This app must never hold a service_role key — it would bypass all database security. Please paste the Publishable (anon) key instead.' };
+      }
+      return { ok: false, reason: 'role', message: 'That key is not a Publishable (anon) key for this project. Please paste the Publishable key from your Supabase project settings.' };
+    } catch (e) {
+      return { ok: false, reason: 'jwt', message: 'That key could not be read as a Supabase Publishable key. Please check it and paste it again.' };
+    }
+  }
+  return { ok: false, reason: 'format', message: 'That does not look like a Supabase Publishable key (it should start with sb_publishable_). Please paste the Publishable key from your Supabase project settings.' };
+}
+
+async function request(method, table, opts = {}) {
+  const key = opts.keyOverride !== undefined ? opts.keyOverride : getKey();
+  if (!key) {
+    const err = new Error('No Supabase Publishable key is saved yet. Open the setup screen and paste the Publishable key.');
+    err.code = 'NO_KEY';
+    throw err;
+  }
+  const params = new URLSearchParams(opts.query || {});
+  const url = `${SUPABASE_URL}/rest/v1/${table}?${params.toString()}`;
+  const headers = {
+    apikey: key,
+    'Content-Type': 'application/json',
+  };
+  if (opts.returnRepresentation) headers.Prefer = 'return=representation';
+  const res = await fetch(url, {
+    method,
+    headers,
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    redirect: 'manual',
+  });
+  const text = await res.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch (e) { data = text; }
+  if (!res.ok) {
+    const msg = (data && data.message) || (typeof data === 'string' ? data : '') || `Supabase request failed (${res.status})`;
+    const err = new Error(msg);
+    err.status = res.status;
+    err.code = data && data.code;
+    throw err;
+  }
+  return data;
+}
+
+const get = (table, query) => request('GET', table, { query });
+const post = (table, body, query) => request('POST', table, { body, query, returnRepresentation: true });
+const patch = (table, body, query) => request('PATCH', table, { body, query, returnRepresentation: true });
+const del = (table, query) => request('DELETE', table, { query });
+
+// Live read probe used by setup / settings: proves the key is accepted
+// right now. A refused write must surface the real cause, never the old
+// misleading "Supabase refused the saved Publishable key" message.
+async function probe(keyOverride) {
+  try {
+    await request('GET', 'delivery_drivers', { query: { select: 'id', limit: '1' }, keyOverride });
+    return true;
+  } catch (e) {
+    if (e.status === 401 || e.status === 403) return false;
+    throw e;
+  }
+}
+
+// Upload raw bytes to a Storage bucket (proof-photos). The Publishable key
+// goes in the `apikey` header only; `x-upsert: true` overwrites a previous
+// photo at the same path (re-takes). Returns the storage path.
+async function uploadObject(bucket, objectPath, bytes, contentType) {
+  const key = getKey();
+  if (!key) {
+    const err = new Error('No Supabase Publishable key is saved yet. Open the setup screen and paste the Publishable key.');
+    err.code = 'NO_KEY';
+    throw err;
+  }
+  const url = `${SUPABASE_URL}/storage/v1/object/${bucket}/${objectPath}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      apikey: key,
+      'Content-Type': contentType || 'image/jpeg',
+      'x-upsert': 'true',
+    },
+    body: bytes,
+    redirect: 'manual',
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = text || `Storage upload failed (${res.status})`;
+    try { const d = JSON.parse(text); if (d.message) msg = d.message; } catch (e) { /* keep raw text */ }
+    const err = new Error(msg);
+    err.status = res.status;
+    throw err;
+  }
+  return objectPath;
+}
+
+function publicPhotoUrl(photoPath) {
+  if (!photoPath) return null;
+  return `${SUPABASE_URL}/storage/v1/object/public/proof-photos/${photoPath}`;
+}
+
+module.exports = {
+  SUPABASE_URL,
+  getKey,
+  keyHint,
+  classifyKey,
+  request,
+  get,
+  post,
+  patch,
+  del,
+  probe,
+  publicPhotoUrl,
+  uploadObject,
+};
