@@ -1,0 +1,28 @@
+# Render blueprint — FREE tier (no persistent disk).
+# Free instances have an ephemeral filesystem, so there is no disk here.
+# The Supabase Publishable key must be set as the SUPABASE_PUBLISHABLE_KEY
+# env var in the Render dashboard (the server reads it from the env var
+# first, so it survives restarts and sleeps). Do NOT paste the key in chat.
+# LLM_API_KEY is only needed for Message Admin AI auto-replies.
+# Free tier sleeps after ~15 min idle and takes ~a minute to wake on the
+# next request — fine for sign-ups now; use a paid tier at launch for
+# live driver alerts. Driver preferences / Distance / Heading-home live
+# in the server store, so they reset when the free service restarts.
+services:
+  - type: web
+    name: sg-delivery-driver
+    env: node
+    plan: free
+    buildCommand: npm install && npm --prefix client install && npm run build
+    startCommand: npm start
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: PORT
+        value: "3000"
+      - key: LLM_BASE_URL
+        value: https://api.openai.com/v1
+      - key: LLM_MODEL
+        value: gpt-4o-mini
+      # Set SUPABASE_PUBLISHABLE_KEY and (optionally) LLM_API_KEY in the
+      # Render dashboard, not here — never commit a secret.
