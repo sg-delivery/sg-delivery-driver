@@ -1,0 +1,167 @@
+// Small shared helpers: money, vehicles, speeds, units, labels.
+
+export const fmtCents = (cents) => `S$${(Number(cents || 0) / 100).toFixed(2)}`
+export const fmtDollars = (dollars) => `S$${Number(dollars || 0).toFixed(2)}`
+
+export const SPEED_MULTIPLIERS = { priority: 1.4, regular: 1.0, pooling: 0.775 }
+export const SPEED_LABELS = {
+  priority: 'Priority',
+  regular: 'Regular',
+  pooling: 'Pooling',
+}
+export const SPEED_DESCRIPTIONS = {
+  priority: 'Match faster for quick deliveries',
+  regular: 'Standard delivery',
+  pooling: 'Pick up within 2h, deliver within 4h',
+}
+
+export function composeUnit(level, unit) {
+  const l = String(level || '').trim()
+  const u = String(unit || '').trim()
+  if (l && u) return `#${l}-${u}`
+  if (u) return `#${u}`
+  if (l) return `Level ${l}`
+  return ''
+}
+
+export function composeAddress(address, level, unit) {
+  const u = composeUnit(level, unit)
+  return u ? `${address} ${u}` : address
+}
+
+// Short area for the on-duty job list, e.g. "Tampines" from
+// "Blk 123 Tampines St 11, Singapore 521123".
+export function shortArea(address) {
+  const a = String(address || '').trim()
+  if (!a) return ''
+  const first = a.split(',')[0].trim()
+  // Drop a leading "Blk 123 " style prefix where possible.
+  const m = first.match(/^(?:Blk\s+\S+|Block\s+\S+|No\.?\s*\S+)\s+(.+)$/i)
+  return (m ? m[1] : first).slice(0, 40)
+}
+
+export const VEHICLES = [
+  { key: 'courier', label: 'Courier', base: 800, note: '' },
+  { key: 'car', label: 'Car', base: 1300, note: '' },
+  { key: 'mpv', label: 'MPV', base: 1800, note: 'Weight < 25 kg' },
+  { key: 'van17', label: 'Van 1.7m', base: 2800, note: '' },
+  { key: 'van24', label: 'Van 2.4m', base: 3800, note: '' },
+  { key: 'lorry10', label: 'Lorry 10ft', base: 4500, note: '' },
+  { key: 'lorry14', label: 'Lorry 14ft', base: 6500, note: '' },
+  { key: 'lorry24', label: 'Lorry 24ft', base: 9500, note: '' },
+  { key: 'bike_towing', label: 'Bike Towing', base: 5000, note: '' },
+  { key: 'car_towing', label: 'Car Towing', base: 8000, note: '' },
+]
+
+export const VEHICLE_LABELS = Object.fromEntries(VEHICLES.map((v) => [v.key, v.label]))
+
+export function vehicleLabel(key) {
+  return VEHICLE_LABELS[key] || key || '—'
+}
+
+// Singapore banks for the bank-name dropdown: DBS, POSB, OCBC and UOB
+// first, then other major local and international banks, then "Other".
+export const SG_BANKS = [
+  'DBS',
+  'POSB',
+  'OCBC',
+  'UOB',
+  'Citibank',
+  'HSBC',
+  'Standard Chartered',
+  'Maybank',
+  'CIMB',
+  'Bank of China',
+  'ICBC',
+  'Bank of America',
+  'BNP Paribas',
+  'Deutsche Bank',
+  'JPMorgan Chase',
+  'RHB',
+  'Bank of Singapore',
+  'State Bank of India',
+  'Other',
+]
+
+export const STATUS_LABELS = {
+  searching: 'Searching for driver',
+  accepted: 'Driver assigned',
+  arrived: 'Arrived at pickup',
+  picked_up: 'Picked up — on the way',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+}
+
+export function statusLabel(status) {
+  return STATUS_LABELS[status] || status || '—'
+}
+
+export function formatDateTime(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleString('en-SG', {
+    day: 'numeric',
+    month: 'short',
+    hour: 'numeric',
+    minute: '2-digit',
+  })
+}
+
+export function formatDate(iso) {
+  if (!iso) return ''
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toLocaleDateString('en-SG', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
+// Haversine distance in km between two lat/lng points.
+export function distanceKm(lat1, lng1, lat2, lng2) {
+  if (
+    lat1 === null || lat1 === undefined || lng1 === null || lng1 === undefined ||
+    lat2 === null || lat2 === undefined || lng2 === null || lng2 === undefined
+  ) {
+    return null
+  }
+  const R = 6371
+  const dLat = ((Number(lat2) - Number(lat1)) * Math.PI) / 180
+  const dLng = ((Number(lng2) - Number(lng1)) * Math.PI) / 180
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((Number(lat1) * Math.PI) / 180) *
+      Math.cos((Number(lat2) * Math.PI) / 180) *
+      Math.sin(dLng / 2) * Math.sin(dLng / 2)
+  return 2 * R * Math.asin(Math.sqrt(a))
+}
+
+export function googleMapsDirUrl(address) {
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address || '')}`
+}
+
+// 2026 CPF Board Platform Workers Act worker rates by age band
+// (statement display only). Used only for the "Withheld earnings for
+// CPF" line on statements, which the live app shows for the driver's
+// records — not an actual deduction. Must match the server's bands
+// (server/actions.js cpfRateForAge); the server's rate wins when the
+// statement carries one.
+export function cpfRateForAge(age) {
+  if (age === null || age === undefined || Number.isNaN(age)) return null
+  if (age <= 35) return 13
+  if (age <= 45) return 14
+  if (age <= 50) return 15
+  if (age <= 60) return 15.5
+  if (age <= 65) return 12.5
+  if (age <= 70) return 9.5
+  return 5.5
+}
+
+export function ageFromDob(dob) {
+  if (!dob) return null
+  const d = new Date(dob)
+  if (Number.isNaN(d.getTime())) return null
+  const now = new Date()
+  let age = now.getFullYear() - d.getFullYear()
+  const m = now.getMonth() - d.getMonth()
+  if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age -= 1
+  return age
+}

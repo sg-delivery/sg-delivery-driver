@@ -1,0 +1,768 @@
+import { useState } from 'react'
+import PasswordField from './PasswordField'
+import AddressField from './AddressField'
+import { getSupabaseSettings, saveSupabaseKey } from './api'
+import { SG_BANKS, VEHICLES } from './utils'
+
+// ---------------------------------------------------------------------------
+// Shared bits
+// ---------------------------------------------------------------------------
+
+export function ErrorBox({ error }) {
+  if (!error) return null
+  return (
+    <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">
+      {error}
+    </div>
+  )
+}
+
+export function NoticeBox({ notice }) {
+  if (!notice) return null
+  return (
+    <div className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-700">
+      {notice}
+    </div>
+  )
+}
+
+export const inputCls =
+  'w-full rounded-lg border border-gray-300 px-3 py-2.5 text-base outline-none focus:border-brand-500 focus:ring-1 focus:ring-brand-500 disabled:bg-gray-100'
+export const primaryBtn =
+  'w-full rounded-lg bg-brand-600 py-3 text-base font-semibold text-white hover:bg-brand-700 disabled:opacity-50'
+export const secondaryBtn =
+  'w-full rounded-lg border border-gray-300 bg-white py-3 text-base font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50'
+export const labelCls = 'block text-xs font-semibold text-gray-700 mb-1'
+
+// ---------------------------------------------------------------------------
+// Sign-in presentation: light sky-blue background (#87cefa); fixed
+// full-height panel while signed out — the page itself cannot scroll,
+// bounce or slide; only the form area inside scrolls, and only when a form
+// is taller than the screen. Regular sizes: the whole login form fits one
+// phone screen. No "SG DELIVERY" heading and no logo.
+// ---------------------------------------------------------------------------
+
+function AuthShell({ children }) {
+  return (
+    <div
+      className="h-[100dvh] overflow-hidden flex flex-col items-center"
+      style={{ backgroundColor: '#87cefa' }}
+    >
+      <div className="w-full max-w-md flex-1 min-h-0 flex flex-col px-5 py-6 overflow-y-auto nice-scroll">
+        {children}
+      </div>
+    </div>
+  )
+}
+
+// Simple delivery-driver illustration (inline SVG, no Lalamove branding).
+function DriverIllustration() {
+  return (
+    <svg viewBox="0 0 320 130" className="w-full max-w-[320px] mx-auto" aria-hidden="true">
+      <rect x="0" y="104" width="320" height="6" rx="3" fill="#5b8dbf" />
+      {/* scooter */}
+      <circle cx="72" cy="98" r="16" fill="#1f2937" />
+      <circle cx="72" cy="98" r="7" fill="#e5e7eb" />
+      <circle cx="238" cy="98" r="16" fill="#1f2937" />
+      <circle cx="238" cy="98" r="7" fill="#e5e7eb" />
+      <path d="M72 98 L118 98 L138 66 L196 66 L238 98" fill="none" stroke="#ea580c" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M196 66 L214 44" fill="none" stroke="#ea580c" strokeWidth="6" strokeLinecap="round" />
+      <rect x="108" y="90" width="66" height="10" rx="5" fill="#c2410c" />
+      {/* rider */}
+      <circle cx="196" cy="30" r="12" fill="#f97316" />
+      <path d="M184 44 L206 44 L214 66 L176 66 Z" fill="#1f2937" />
+      <path d="M178 50 L150 62" stroke="#1f2937" strokeWidth="7" strokeLinecap="round" />
+      <path d="M206 48 L226 58" stroke="#1f2937" strokeWidth="7" strokeLinecap="round" />
+      {/* delivery box */}
+      <rect x="238" y="52" width="46" height="34" rx="4" fill="#f97316" />
+      <rect x="238" y="52" width="46" height="10" rx="4" fill="#ea580c" />
+      <circle cx="261" cy="74" r="7" fill="#fff" />
+      <path d="M257 74 h8 M261 70 v8" stroke="#ea580c" strokeWidth="2.5" strokeLinecap="round" />
+      {/* speed lines */}
+      <path d="M30 60 h18 M22 74 h22 M36 88 h14" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Login
+// ---------------------------------------------------------------------------
+
+export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, notice }) {
+  const [loginId, setLoginId] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setError('')
+    if (!loginId.trim() || !password) {
+      setError('Enter your phone number or email and your password.')
+      return
+    }
+    setBusy(true)
+    try {
+      await onLogin(loginId.trim(), password)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthShell>
+      <div className="flex-1 flex flex-col justify-center">
+        <DriverIllustration />
+        <h1 className="text-2xl font-bold text-gray-900 mb-1 mt-2">Driver</h1>
+        <p className="text-sm text-gray-700 mb-6">Who is logging in? Sign in to start earning.</p>
+        <form onSubmit={submit} className="space-y-4">
+          <NoticeBox notice={notice} />
+          <ErrorBox error={error} />
+          <div>
+            <label className={labelCls}>Phone number or email</label>
+            <input
+              type="text"
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
+              placeholder="Phone number or email"
+              autoComplete="username"
+              className={inputCls}
+            />
+          </div>
+          <PasswordField
+            label="Password"
+            value={password}
+            onChange={setPassword}
+            placeholder="Password"
+            autoComplete="current-password"
+          />
+          <button type="submit" disabled={busy} className={primaryBtn}>
+            {busy ? 'Logging in…' : 'Log in'}
+          </button>
+          <div className="flex items-center justify-between pt-1">
+            <button
+              type="button"
+              onClick={onGoForgot}
+              className="text-sm font-medium text-brand-700 hover:text-brand-600"
+            >
+              Forgot password?
+            </button>
+            <button
+              type="button"
+              onClick={onGoSignup}
+              className="text-sm font-medium text-brand-700 hover:text-brand-600"
+            >
+              Sign up new driver
+            </button>
+          </div>
+        </form>
+      </div>
+      <button
+        type="button"
+        onClick={onGoSettings}
+        className="mt-4 text-xs font-medium text-gray-600 underline"
+      >
+        Settings
+      </button>
+    </AuthShell>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Sign-up — Lalamove-style stepped multi-section form:
+// 1 Personal details, 2 Vehicle, 3 Bank, 4 Password.
+// All fields start EMPTY with plain placeholders; never prefilled.
+// "Sign up with SingPass" honestly says real SingPass needs an official
+// integration not connected in this prototype — no fake SingPass login.
+// Optional subagent code (wrong code rejected by the server).
+// Sign-up logs straight in. Duplicate phone rejected with a plain message.
+// ---------------------------------------------------------------------------
+
+const LICENCES = ['Class 2', 'Class 2A', 'Class 2B', 'Class 3', 'Class 3A', 'Class 4', 'Class 5']
+
+const SIGNUP_STEPS = ['Personal details', 'Vehicle', 'Bank', 'Password']
+
+export function SignupScreen({ onSignup, onGoLogin, notice }) {
+  const [step, setStep] = useState(0)
+  const [form, setForm] = useState({
+    fullName: '',
+    surname: '',
+    gender: '',
+    dateOfBirth: '',
+    email: '',
+    phone: '',
+    homeAddress: '',
+    homeLat: null,
+    homeLng: null,
+    postalCode: '',
+    nricId: '',
+    referredBy: '',
+    subagentCode: '',
+    modeOfTransport: '',
+    plateNumber: '',
+    licences: [],
+    jobType: '',
+    bankName: '',
+    bankAccountNumber: '',
+    accountHolderName: '',
+    password: '',
+    confirmPassword: '',
+  })
+  const [singpassNote, setSingpassNote] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const set = (key, value) => setForm((f) => ({ ...f, [key]: value }))
+  const toggleLicence = (lic) =>
+    setForm((f) => ({
+      ...f,
+      licences: f.licences.includes(lic)
+        ? f.licences.filter((l) => l !== lic)
+        : [...f.licences, lic],
+    }))
+
+  const validateStep = () => {
+    if (step === 0) {
+      if (!form.fullName.trim() || !form.surname.trim()) return 'Enter your full name and surname.'
+      if (!form.gender) return 'Choose your gender.'
+      if (!form.dateOfBirth) return 'Enter your date of birth.'
+      if (!form.email.trim() || !form.phone.trim()) return 'Enter your email and phone number.'
+      if (!form.homeAddress.trim() || !form.postalCode.trim()) return 'Enter your home address and postal code.'
+      if (!form.nricId.trim()) return 'Enter your NRIC / ID number.'
+    }
+    if (step === 1) {
+      if (!form.modeOfTransport) return 'Choose your mode of transport.'
+      if (!form.plateNumber.trim()) return 'Enter your plate number.'
+      if (form.licences.length === 0) return 'Choose at least one qualified driving licence.'
+      if (!form.jobType) return 'Choose Part Time or Full Time.'
+    }
+    if (step === 2) {
+      if (!form.bankName) return 'Choose your bank.'
+      if (!form.bankAccountNumber.trim()) return 'Enter your bank account number.'
+    }
+    if (step === 3) {
+      if (!form.password || form.password.length < 6) return 'Password must be at least 6 characters.'
+      if (form.password !== form.confirmPassword) return 'Passwords do not match.'
+    }
+    return ''
+  }
+
+  const next = () => {
+    const err = validateStep()
+    if (err) {
+      setError(err)
+      return
+    }
+    setError('')
+    setStep((s) => Math.min(s + 1, SIGNUP_STEPS.length - 1))
+  }
+
+  const submit = async (e) => {
+    e.preventDefault()
+    const err = validateStep()
+    if (err) {
+      setError(err)
+      return
+    }
+    setError('')
+    setBusy(true)
+    try {
+      await onSignup({
+        fullName: form.fullName.trim(),
+        surname: form.surname.trim(),
+        gender: form.gender,
+        dateOfBirth: form.dateOfBirth,
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        homeAddress: form.homeAddress.trim(),
+        postalCode: form.postalCode.trim(),
+        nricId: form.nricId.trim(),
+        referredBy: form.referredBy.trim(),
+        subagentCode: form.subagentCode.trim() || undefined,
+        modeOfTransport: form.modeOfTransport,
+        plateNumber: form.plateNumber.trim(),
+        licences: form.licences,
+        jobType: form.jobType,
+        bankName: form.bankName,
+        bankAccountNumber: form.bankAccountNumber.trim(),
+        accountHolderName: form.accountHolderName.trim() || undefined,
+        password: form.password,
+      })
+    } catch (err2) {
+      setError(err2.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthShell>
+      <div className="flex-1 flex flex-col">
+        <h1 className="text-2xl font-bold text-gray-900 mb-1">Driver sign up</h1>
+        <p className="text-sm text-gray-700 mb-4">Become a delivery driver. It only takes a few minutes.</p>
+
+        {/* Stepper */}
+        <div className="flex items-center gap-1 mb-5">
+          {SIGNUP_STEPS.map((label, i) => (
+            <div key={label} className="flex-1">
+              <div
+                className={`h-1.5 rounded-full ${i <= step ? 'bg-brand-600' : 'bg-white/60'}`}
+              />
+              <div
+                className={`mt-1 text-[10px] leading-tight font-semibold ${
+                  i === step ? 'text-gray-900' : 'text-gray-600'
+                }`}
+              >
+                {i + 1}. {label}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <form onSubmit={submit} className="space-y-4 flex-1 flex flex-col">
+          <NoticeBox notice={notice} />
+          <ErrorBox error={error} />
+
+          {step === 0 && (
+            <>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Full name</label>
+                  <input type="text" value={form.fullName} onChange={(e) => set('fullName', e.target.value)} placeholder="Full name" autoComplete="name" className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Surname</label>
+                  <input type="text" value={form.surname} onChange={(e) => set('surname', e.target.value)} placeholder="Surname" autoComplete="family-name" className={inputCls} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Gender</label>
+                  <select value={form.gender} onChange={(e) => set('gender', e.target.value)} className={inputCls}>
+                    <option value="">Select gender</option>
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                  </select>
+                </div>
+                <div>
+                  <label className={labelCls}>Date of birth</label>
+                  <input type="date" value={form.dateOfBirth} onChange={(e) => set('dateOfBirth', e.target.value)} className={inputCls} />
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>Email</label>
+                <input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="Email" autoComplete="email" className={inputCls} />
+              </div>
+              <div>
+                <label className={labelCls}>Phone number</label>
+                <input type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="Phone number" autoComplete="tel" className={inputCls} />
+              </div>
+              <AddressField
+                label="Home address"
+                value={{ address: form.homeAddress, lat: form.homeLat, lng: form.homeLng }}
+                onChange={(v) => {
+                  set('homeAddress', v.address)
+                  set('homeLat', v.lat)
+                  set('homeLng', v.lng)
+                }}
+                placeholder="Home address"
+                alwaysOfferTyped
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Postal code</label>
+                  <input type="text" inputMode="numeric" value={form.postalCode} onChange={(e) => set('postalCode', e.target.value)} placeholder="Postal code" autoComplete="postal-code" className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>NRIC / ID</label>
+                  <input type="text" value={form.nricId} onChange={(e) => set('nricId', e.target.value)} placeholder="NRIC / ID number" className={inputCls} />
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className={labelCls}>Referred By</label>
+                  <input type="text" value={form.referredBy} onChange={(e) => set('referredBy', e.target.value)} placeholder="Referral code (optional)" className={inputCls} />
+                </div>
+                <div>
+                  <label className={labelCls}>Subagent code</label>
+                  <input type="text" value={form.subagentCode} onChange={(e) => set('subagentCode', e.target.value)} placeholder="e.g. SUB-XXXXXX" className={inputCls} />
+                </div>
+              </div>
+            </>
+          )}
+
+          {step === 1 && (
+            <>
+              <div>
+                <label className={labelCls}>Mode of Transport</label>
+                <select value={form.modeOfTransport} onChange={(e) => set('modeOfTransport', e.target.value)} className={inputCls}>
+                  <option value="">Select vehicle type</option>
+                  {VEHICLES.map((v) => (
+                    <option key={v.key} value={v.key}>{v.label}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Plate number</label>
+                <input type="text" value={form.plateNumber} onChange={(e) => set('plateNumber', e.target.value)} placeholder="Plate number" autoCapitalize="characters" className={inputCls} />
+              </div>
+              <div>
+                <label className={labelCls}>Qualified Driving Licences</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {LICENCES.map((lic) => (
+                    <button
+                      key={lic}
+                      type="button"
+                      onClick={() => toggleLicence(lic)}
+                      className={`rounded-lg border px-2 py-2 text-sm font-semibold ${
+                        form.licences.includes(lic)
+                          ? 'border-brand-600 bg-brand-600 text-white'
+                          : 'border-gray-300 bg-white text-gray-700'
+                      }`}
+                    >
+                      {lic}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <label className={labelCls}>Job Type</label>
+                <div className="grid grid-cols-2 gap-2">
+                  {['Part Time', 'Full Time'].map((jt) => (
+                    <button
+                      key={jt}
+                      type="button"
+                      onClick={() => set('jobType', jt)}
+                      className={`rounded-lg border px-2 py-3 text-sm font-semibold ${
+                        form.jobType === jt
+                          ? 'border-brand-600 bg-brand-600 text-white'
+                          : 'border-gray-300 bg-white text-gray-700'
+                      }`}
+                    >
+                      {jt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+
+          {step === 2 && (
+            <>
+              <div>
+                <label className={labelCls}>Bank name</label>
+                <select value={form.bankName} onChange={(e) => set('bankName', e.target.value)} className={inputCls}>
+                  <option value="">Select bank</option>
+                  {SG_BANKS.map((b) => (
+                    <option key={b} value={b}>{b}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className={labelCls}>Bank account number</label>
+                <input type="text" inputMode="numeric" value={form.bankAccountNumber} onChange={(e) => set('bankAccountNumber', e.target.value)} placeholder="Bank account number" className={inputCls} />
+              </div>
+              <div>
+                <label className={labelCls}>Account holder name</label>
+                <input type="text" value={form.accountHolderName} onChange={(e) => set('accountHolderName', e.target.value)} placeholder="Account holder name" className={inputCls} />
+              </div>
+              <p className="text-xs text-gray-600">
+                Withdrawals are paid to this Singapore bank account.
+              </p>
+            </>
+          )}
+
+          {step === 3 && (
+            <>
+              <PasswordField
+                label="Password"
+                value={form.password}
+                onChange={(v) => set('password', v)}
+                placeholder="At least 6 characters"
+                autoComplete="new-password"
+              />
+              <PasswordField
+                label="Confirm password"
+                value={form.confirmPassword}
+                onChange={(v) => set('confirmPassword', v)}
+                placeholder="Repeat your password"
+                autoComplete="new-password"
+              />
+              <p className="text-xs text-gray-600">
+                By signing up you agree to be contacted about deliveries and payouts.
+              </p>
+            </>
+          )}
+
+          <div className="flex-1" />
+
+          <div className="space-y-2 pt-2">
+            {step < SIGNUP_STEPS.length - 1 ? (
+              <button type="button" onClick={next} className={primaryBtn}>
+                Continue
+              </button>
+            ) : (
+              <button type="submit" disabled={busy} className={primaryBtn}>
+                {busy ? 'Creating account…' : 'Sign up'}
+              </button>
+            )}
+            {step > 0 && (
+              <button type="button" onClick={() => { setError(''); setStep((s) => s - 1) }} className={secondaryBtn}>
+                Back
+              </button>
+            )}
+            <button type="button" onClick={onGoLogin} className="w-full py-2 text-sm font-medium text-brand-700">
+              Back to log in
+            </button>
+            <button
+              type="button"
+              onClick={() => setSingpassNote((s) => !s)}
+              className="w-full rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-semibold text-gray-700"
+            >
+              Sign up with SingPass
+            </button>
+            {singpassNote && (
+              <div className="rounded-lg bg-white/80 border border-gray-300 px-3 py-2 text-xs text-gray-700">
+                Real SingPass sign-up needs an official SingPass integration, which is not
+                connected in this prototype. Please sign up manually using the form above.
+              </div>
+            )}
+          </div>
+        </form>
+      </div>
+    </AuthShell>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Forgot password — direct in-app reset (no email is sent).
+// Login id + new password; on success the driver logs in with it.
+// ---------------------------------------------------------------------------
+
+export function ForgotScreen({ onReset, onGoLogin }) {
+  const [loginId, setLoginId] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setError('')
+    if (!loginId.trim() || !newPassword) {
+      setError('Enter your phone number or email and a new password.')
+      return
+    }
+    if (newPassword.length < 6) {
+      setError('New password must be at least 6 characters.')
+      return
+    }
+    setBusy(true)
+    try {
+      await onReset(loginId.trim(), newPassword)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <AuthShell>
+      <div className="flex-1 flex flex-col justify-center">
+        <h1 className="text-2xl font-bold text-gray-900 mb-1">Reset password</h1>
+        <p className="text-sm text-gray-700 mb-6">
+          Enter your phone number or email and choose a new password.
+        </p>
+        <form onSubmit={submit} className="space-y-4">
+          <ErrorBox error={error} />
+          <div>
+            <label className={labelCls}>Phone number or email</label>
+            <input
+              type="text"
+              value={loginId}
+              onChange={(e) => setLoginId(e.target.value)}
+              placeholder="Phone number or email"
+              autoComplete="username"
+              className={inputCls}
+            />
+          </div>
+          <PasswordField
+            label="New password"
+            value={newPassword}
+            onChange={setNewPassword}
+            placeholder="At least 6 characters"
+            autoComplete="new-password"
+          />
+          <button type="submit" disabled={busy} className={primaryBtn}>
+            {busy ? 'Resetting…' : 'Reset password'}
+          </button>
+          <button type="button" onClick={onGoLogin} className={secondaryBtn}>
+            Back to log in
+          </button>
+        </form>
+      </div>
+    </AuthShell>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Setup screen (first run, no key saved) + settings area.
+// Supabase Publishable key: Save tests it first (server-side).
+// Secret / service_role keys are refused with a plain explanation.
+// ---------------------------------------------------------------------------
+
+export function SetupScreen({ settings, onSaved, onGoLogin }) {
+  const [key, setKey] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [saved, setSaved] = useState(false)
+
+  const submit = async (e) => {
+    e.preventDefault()
+    setError('')
+    if (!key.trim()) {
+      setError('Paste the Supabase Publishable key.')
+      return
+    }
+    if (/service_role|secret/i.test(key.trim())) {
+      setError(
+        'That looks like a Secret / service_role key. Never paste a Secret key into an app — it bypasses all database rules. Paste the Publishable key instead.',
+      )
+      return
+    }
+    setBusy(true)
+    try {
+      await saveSupabaseKey(key.trim())
+      setSaved(true)
+      onSaved()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="min-h-[100dvh] bg-gray-100 flex flex-col items-center px-5 py-8">
+      <div className="w-full max-w-md space-y-5">
+        <div>
+          <h1 className="text-2xl font-bold text-gray-900">Set up SG Delivery Driver</h1>
+          <p className="text-sm text-gray-600 mt-1">
+            Before you can sign in, connect this app to its Supabase database. Paste the
+            Supabase <strong>Publishable</strong> key for the paylater-sg project. The key is
+            tested before it is saved, and only the last 4 characters are ever shown again.
+            Never paste a Secret / service_role key here — the setup will refuse it.
+          </p>
+        </div>
+
+        <div className="rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm space-y-1">
+          <div className="flex justify-between">
+            <span className="text-gray-500">Key saved</span>
+            <span className="font-semibold">{settings?.configured ? 'Yes' : 'No'}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-gray-500">Connected to Supabase</span>
+            <span className="font-semibold">{settings?.connected ? 'Yes' : 'No'}</span>
+          </div>
+          {settings?.keyHint && (
+            <div className="flex justify-between">
+              <span className="text-gray-500">Saved key ends with</span>
+              <span className="font-mono font-semibold">…{settings.keyHint}</span>
+            </div>
+          )}
+          {settings?.projectUrl && (
+            <div className="flex justify-between gap-2">
+              <span className="text-gray-500">Project</span>
+              <span className="font-mono text-xs break-all text-right">{settings.projectUrl}</span>
+            </div>
+          )}
+        </div>
+
+        <form onSubmit={submit} className="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+          <ErrorBox error={error} />
+          {saved && <NoticeBox notice="Key saved and connected. You can now sign in." />}
+          <div>
+            <label className="block text-xs font-semibold text-gray-500 mb-1">
+              Supabase Publishable key
+            </label>
+            <input
+              type="password"
+              value={key}
+              onChange={(e) => setKey(e.target.value)}
+              placeholder="sb_publishable_… or eyJ…"
+              autoComplete="off"
+              className={inputCls}
+            />
+          </div>
+          <button type="submit" disabled={busy} className={primaryBtn}>
+            {busy ? 'Testing key…' : 'Save key'}
+          </button>
+          {settings?.configured && settings?.connected && (
+            <button type="button" onClick={onGoLogin} className={secondaryBtn}>
+              Continue to sign in
+            </button>
+          )}
+        </form>
+      </div>
+    </div>
+  )
+}
+
+// Settings view reachable from the sign-in page: Supabase status only
+// (the driver app has no payments gateway of its own).
+export function SettingsScreen({ settings, onBack }) {
+  const [fresh, setFresh] = useState(settings)
+  return (
+    <div className="min-h-[100dvh] bg-gray-100 flex flex-col items-center px-5 py-8">
+      <div className="w-full max-w-md space-y-5">
+        <div className="flex items-center justify-between">
+          <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
+          <button type="button" onClick={onBack} className="text-sm font-medium text-brand-600">
+            Back to sign in
+          </button>
+        </div>
+        <div className="rounded-lg border border-gray-200 bg-white px-4 py-3 text-sm space-y-1">
+          <div className="flex justify-between">
+            <span className="text-gray-500">Supabase key saved</span>
+            <span className="font-semibold">{fresh?.configured ? 'Yes' : 'No'}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-gray-500">Connected to Supabase</span>
+            <span className="font-semibold">{fresh?.connected ? 'Yes' : 'No'}</span>
+          </div>
+          {fresh?.keyHint && (
+            <div className="flex justify-between">
+              <span className="text-gray-500">Saved key ends with</span>
+              <span className="font-mono font-semibold">…{fresh.keyHint}</span>
+            </div>
+          )}
+          {fresh?.projectUrl && (
+            <div className="flex justify-between gap-2">
+              <span className="text-gray-500">Project</span>
+              <span className="font-mono text-xs break-all text-right">{fresh.projectUrl}</span>
+            </div>
+          )}
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                setFresh(await getSupabaseSettings())
+              } catch {
+                // Leave the last known state shown.
+              }
+            }}
+            className="mt-2 text-sm font-medium text-brand-600"
+          >
+            Refresh connection status
+          </button>
+          <p className="text-xs text-gray-500 pt-1">
+            To replace the saved Supabase key, use the setup screen on first run or set the
+            SUPABASE_PUBLISHABLE_KEY environment variable on the server.
+          </p>
+        </div>
+      </div>
+    </div>
+  )
+}

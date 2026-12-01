@@ -1,0 +1,513 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  advanceOrder,
+  cancelDriverOrder,
+  getToken,
+  uploadDeliveryPhoto,
+  uploadPickupPhoto,
+} from './api'
+import { OrderChat } from './DriverChat'
+import {
+  composeAddress,
+  fmtCents,
+  formatDateTime,
+  googleMapsDirUrl,
+  statusLabel,
+  vehicleLabel,
+} from './utils'
+
+// Read a photo file as a base64 data URL (the server stores it).
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(String(reader.result))
+    reader.onerror = () => reject(new Error('Could not read that photo.'))
+    reader.readAsDataURL(file)
+  })
+}
+
+function PhotoUpload({ label, onUploaded, disabled, busy, doneUrl }) {
+  const [error, setError] = useState('')
+  const inputRef = useRef(null)
+  const [localBusy, setLocalBusy] = useState(false)
+
+  const pick = async (e) => {
+    const file = e.target.files?.[0]
+    e.target.value = ''
+    if (!file) return
+    setError('')
+    setLocalBusy(true)
+    try {
+      const base64 = await fileToBase64(file)
+      await onUploaded(base64)
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setLocalBusy(false)
+    }
+  }
+
+  if (doneUrl) {
+    return (
+      <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
+        ✓ {label} uploaded
+        <a href={doneUrl} target="_blank" rel="noreferrer" className="ml-2 font-semibold underline">
+          View photo
+        </a>
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <input
+        ref={inputRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={pick}
+        disabled={disabled || busy || localBusy}
+      />
+      <button
+        type="button"
+        onClick={() => inputRef.current?.click()}
+        disabled={disabled || busy || localBusy}
+        className="w-full rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-semibold text-gray-700 disabled:opacity-50"
+      >
+        {localBusy || busy ? 'Uploading…' : `📷 Take ${label}`}
+      </button>
+      {error && <div className="text-sm text-red-600 mt-1">{error}</div>}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// The Ongoing working card. NO in-app route map on the job card — pickup and
+// drop-off rows each open Google Maps directions, plus a Navigate button.
+// ---------------------------------------------------------------------------
+
+function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [showChat, setShowChat] = useState(false)
+  const [showCancel, setShowCancel] = useState(false)
+  const [cancelReason, setCancelReason] = useState('')
+  const [pickupPhotoDone, setPickupPhotoDone] = useState(Boolean(order.pickupPhotoUrl))
+  const [deliveryPhotoDone, setDeliveryPhotoDone] = useState(Boolean(order.dropoffPhotoUrl))
+  const cardRef = useRef(null)
+
+  useEffect(() => {
+    if (highlighted && cardRef.current) {
+      cardRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [highlighted])
+
+  const stage = order.status
+  const isArrived = stage === 'arrived' || stage === 'picked_up'
+  const isPickedUp = stage === 'picked_up'
+
+  const doAdvance = async (nextStage) => {
+    setError('')
+    setBusy(true)
+    try {
+      await advanceOrder(getToken(), order.id, nextStage)
+      onChanged()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const doCancel = async (e) => {
+    e.preventDefault()
+    if (!cancelReason.trim()) {
+      setError('Tell the customer why you are cancelling.')
+      return
+    }
+    setError('')
+    setBusy(true)
+    try {
+      await cancelDriverOrder(getToken(), order.id, cancelReason.trim())
+      onChanged()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const pickupAddr = composeAddress(order.pickupAddress, order.pickupLevel, order.pickupUnit)
+  const dropoffAddr = composeAddress(order.dropoffAddress, order.dropoffLevel, order.dropoffUnit)
+
+  return (
+    <div
+      ref={cardRef}
+      id={`job-${order.id}`}
+      className={`rounded-2xl bg-white border p-4 ${
+        highlighted ? 'border-brand-600 ring-2 ring-brand-500' : 'border-gray-200'
+      }`}
+    >
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-xs text-gray-500">{order.sgNumber}</div>
+          <div className="font-bold text-lg">{fmtCents(order.fareCents)}</div>
+          <div className="text-xs text-gray-500">
+            {order.pickupAt ? `Pickup ${formatDateTime(order.pickupAt)} · ` : ''}
+            {statusLabel(order.status)}
+          </div>
+        </div>
+        <span className="rounded-full bg-orange-100 text-orange-800 px-2 py-0.5 text-[11px] font-bold">
+          {vehicleLabel(order.vehicle)}
+        </span>
+      </div>
+
+      <div className="mt-3 text-sm space-y-1">
+        <div className="flex justify-between">
+          <span className="text-gray-500">Customer</span>
+          <span className="font-semibold">{order.senderName || '—'}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-gray-500">Payment</span>
+          <span className="font-semibold">
+            {order.paymentMethod || '—'}
+            {order.paymentMethod === 'Card' ? ' · Paid by card via HitPay' : ''}
+          </span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-gray-500">Speed</span>
+          <span className="font-semibold capitalize">{order.speed || 'Regular'}</span>
+        </div>
+      </div>
+
+      {/* Pickup / drop-off rows — each tappable to open Google Maps directions */}
+      <div className="mt-3 space-y-2">
+        <a
+          href={googleMapsDirUrl(pickupAddr)}
+          target="_blank"
+          rel="noreferrer"
+          className="block rounded-xl border border-gray-200 px-3 py-2.5"
+        >
+          <div className="text-[11px] font-bold text-brand-600">PICKUP ↗</div>
+          <div className="text-sm font-medium text-gray-900 underline decoration-orange-300">
+            {pickupAddr}
+          </div>
+        </a>
+        <a
+          href={googleMapsDirUrl(dropoffAddr)}
+          target="_blank"
+          rel="noreferrer"
+          className="block rounded-xl border border-gray-200 px-3 py-2.5"
+        >
+          <div className="text-[11px] font-bold text-brand-600">DROP-OFF ↗</div>
+          <div className="text-sm font-medium text-gray-900 underline decoration-orange-300">
+            {dropoffAddr}
+          </div>
+        </a>
+      </div>
+
+      <div className="mt-3 grid grid-cols-2 gap-2">
+        {order.senderPhone && (
+          <a
+            href={`tel:${order.senderPhone}`}
+            className="rounded-lg border border-gray-300 bg-white py-2.5 text-center text-sm font-semibold text-gray-700"
+          >
+            📞 Call customer
+          </a>
+        )}
+        {order.recipientPhone && (
+          <a
+            href={`tel:${order.recipientPhone}`}
+            className="rounded-lg border border-gray-300 bg-white py-2.5 text-center text-sm font-semibold text-gray-700"
+          >
+            📞 Call recipient
+          </a>
+        )}
+      </div>
+
+      <a
+        href={googleMapsDirUrl(dropoffAddr)}
+        target="_blank"
+        rel="noreferrer"
+        className="mt-2 block rounded-lg bg-gray-900 py-2.5 text-center text-sm font-semibold text-white"
+      >
+        Navigate in Google Maps
+      </a>
+
+      {/* Stage buttons + required photos */}
+      <div className="mt-4 space-y-2">
+        {error && (
+          <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">
+            {error}
+          </div>
+        )}
+
+        {stage === 'accepted' && (
+          <button
+            type="button"
+            onClick={() => doAdvance('arrived')}
+            disabled={busy}
+            className="w-full rounded-lg bg-brand-600 py-3 text-sm font-semibold text-white disabled:opacity-50"
+          >
+            {busy ? 'Updating…' : "I've arrived at pickup"}
+          </button>
+        )}
+
+        {stage === 'arrived' && (
+          <>
+            <PhotoUpload
+              label="pickup photo"
+              disabled={busy}
+              busy={busy}
+              doneUrl={pickupPhotoDone ? order.pickupPhotoUrl : ''}
+              onUploaded={async (base64) => {
+                await uploadPickupPhoto(getToken(), order.id, base64)
+                setPickupPhotoDone(true)
+                onChanged()
+              }}
+            />
+            <p className="text-xs text-gray-500">
+              A photo of the item at pickup is required before you head to the drop-off.
+              The customer will see it in My Orders.
+            </p>
+            <button
+              type="button"
+              onClick={() => doAdvance('picked_up')}
+              disabled={busy || !pickupPhotoDone}
+              className="w-full rounded-lg bg-brand-600 py-3 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              Picked up — head to drop-off
+            </button>
+          </>
+        )}
+
+        {stage === 'picked_up' && (
+          <>
+            <PhotoUpload
+              label="proof-of-delivery photo"
+              disabled={busy}
+              busy={busy}
+              doneUrl={deliveryPhotoDone ? order.dropoffPhotoUrl : ''}
+              onUploaded={async (base64) => {
+                await uploadDeliveryPhoto(getToken(), order.id, base64)
+                setDeliveryPhotoDone(true)
+                onChanged()
+              }}
+            />
+            <p className="text-xs text-gray-500">
+              A proof-of-delivery photo is required at the drop-off before completion.
+              The customer will see it in My Orders.
+            </p>
+            <button
+              type="button"
+              onClick={() => doAdvance('delivered')}
+              disabled={busy || !deliveryPhotoDone}
+              className="w-full rounded-lg bg-green-600 py-3 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              Complete delivery
+            </button>
+          </>
+        )}
+      </div>
+
+      {/* Live chat + cancel */}
+      <div className="mt-3 flex gap-2">
+        <button
+          type="button"
+          onClick={() => setShowChat((s) => !s)}
+          className="flex-1 rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-semibold text-gray-700"
+        >
+          {showChat ? 'Hide chat' : '💬 Live chat'}
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setShowChat(false)
+            onOpenAdminChat(order)
+          }}
+          className="flex-1 rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-semibold text-gray-700"
+        >
+          Message Admin
+        </button>
+        <button
+          type="button"
+          onClick={() => setShowCancel((s) => !s)}
+          className="flex-1 rounded-lg border border-red-200 bg-white py-2.5 text-sm font-semibold text-red-600"
+        >
+          Cancel job
+        </button>
+      </div>
+
+      {showChat && <OrderChat orderId={order.id} onClose={() => setShowChat(false)} />}
+
+      {showCancel && (
+        <form onSubmit={doCancel} className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 space-y-2">
+          <div className="text-sm font-bold text-red-700">Cancel this job?</div>
+          <p className="text-xs text-gray-600">
+            The customer will see that you cancelled and why.
+          </p>
+          <input
+            type="text"
+            value={cancelReason}
+            onChange={(e) => setCancelReason(e.target.value)}
+            placeholder="Reason for cancelling"
+            className="w-full rounded-lg border border-gray-300 px-3 py-2.5 text-sm outline-none focus:border-red-500"
+          />
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              disabled={busy}
+              className="flex-1 rounded-lg bg-red-600 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+            >
+              {busy ? 'Cancelling…' : 'Confirm cancel'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowCancel(false)}
+              className="flex-1 rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-semibold text-gray-700"
+            >
+              Keep job
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  )
+}
+
+function PastOrderCard({ order }) {
+  const pickupAddr = composeAddress(order.pickupAddress, order.pickupLevel, order.pickupUnit)
+  const dropoffAddr = composeAddress(order.dropoffAddress, order.dropoffLevel, order.dropoffUnit)
+  return (
+    <div className="rounded-2xl bg-white border border-gray-200 p-4">
+      <div className="flex items-start justify-between gap-2">
+        <div>
+          <div className="text-xs text-gray-500">{order.sgNumber}</div>
+          <div className="font-bold">{fmtCents(order.fareCents)}</div>
+        </div>
+        <span
+          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+            order.status === 'delivered' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'
+          }`}
+        >
+          {statusLabel(order.status)}
+        </span>
+      </div>
+      <div className="mt-2 text-sm text-gray-700">
+        {pickupAddr} → {dropoffAddr}
+      </div>
+      <div className="text-xs text-gray-500 mt-1">
+        {vehicleLabel(order.vehicle)} · {order.paymentMethod || '—'}
+        {order.createdAt ? ` · ${formatDateTime(order.createdAt)}` : ''}
+      </div>
+      {order.status === 'cancelled' && order.cancelReason && (
+        <div className="text-xs text-red-600 mt-1">
+          Cancelled{order.cancelledBy ? ` by ${order.cancelledBy}` : ''}: {order.cancelReason}
+        </div>
+      )}
+      {(order.pickupPhotoUrl || order.dropoffPhotoUrl) && (
+        <div className="flex gap-3 mt-2 text-xs font-semibold">
+          {order.pickupPhotoUrl && (
+            <a href={order.pickupPhotoUrl} target="_blank" rel="noreferrer" className="text-brand-600 underline">
+              Pickup photo
+            </a>
+          )}
+          {order.dropoffPhotoUrl && (
+            <a href={order.dropoffPhotoUrl} target="_blank" rel="noreferrer" className="text-brand-600 underline">
+              Delivery photo
+            </a>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Record tab: Ongoing / Completed / Canceled over real orders.
+// Refreshes on open.
+// ---------------------------------------------------------------------------
+
+export default function Record({ orders, onChanged, acceptedBanner, highlightJobId, onOpenAdminChat, onRefresh }) {
+  const [tab, setTab] = useState('ongoing')
+  const [localBanner, setLocalBanner] = useState(acceptedBanner || '')
+
+  useEffect(() => {
+    setLocalBanner(acceptedBanner || '')
+  }, [acceptedBanner])
+
+  useEffect(() => {
+    onRefresh()
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  const ongoing = (orders || []).filter((o) =>
+    ['accepted', 'arrived', 'picked_up'].includes(o.status),
+  )
+  const completed = (orders || []).filter((o) => o.status === 'delivered')
+  const canceled = (orders || []).filter((o) => o.status === 'cancelled')
+
+  const list = tab === 'ongoing' ? ongoing : tab === 'completed' ? completed : canceled
+
+  return (
+    <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">
+      <div className="flex items-center justify-between">
+        <h1 className="text-lg font-bold">Record</h1>
+        <button type="button" onClick={onRefresh} className="text-sm font-semibold text-brand-600">
+          Refresh
+        </button>
+      </div>
+
+      {localBanner && (
+        <div className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-700 flex items-center justify-between gap-2">
+          <span>{localBanner}</span>
+          <button type="button" onClick={() => setLocalBanner('')} className="font-semibold underline shrink-0">
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      <div className="grid grid-cols-3 gap-1 rounded-xl bg-gray-200 p-1">
+        {[
+          { key: 'ongoing', label: `Ongoing (${ongoing.length})` },
+          { key: 'completed', label: `Completed (${completed.length})` },
+          { key: 'canceled', label: `Canceled (${canceled.length})` },
+        ].map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`rounded-lg py-2 text-xs font-bold ${
+              tab === t.key ? 'bg-white text-gray-900 shadow' : 'text-gray-600'
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {list.length === 0 && (
+        <div className="rounded-2xl bg-white border border-gray-200 p-5 text-center text-sm text-gray-500">
+          {tab === 'ongoing'
+            ? 'No jobs in progress. Accepted jobs appear here.'
+            : tab === 'completed'
+              ? 'No completed deliveries yet.'
+              : 'No cancelled jobs.'}
+        </div>
+      )}
+
+      {tab === 'ongoing' &&
+        list.map((o) => (
+          <WorkingCard
+            key={o.id}
+            order={o}
+            highlighted={highlightJobId === o.id}
+            onChanged={onChanged}
+            onOpenAdminChat={onOpenAdminChat}
+          />
+        ))}
+      {tab !== 'ongoing' && list.map((o) => <PastOrderCard key={o.id} order={o} />)}
+    </div>
+  )
+}
