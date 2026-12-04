@@ -1,9 +1,10 @@
 // Singapore address search: OneMap + Photon, and Nominatim reverse geocode.
 // OneMap needs a token (free OneMap account; the search API returns
-// Unauthorized without one). The server mints a 3-day JWT from the
-// ONEMAP_EMAIL / ONEMAP_EMAIL_PASSWORD env vars and refreshes it itself,
-// so only the account credentials ever sit in the environment — never a
-// token, and never in the repo. Photon is the keyless fallback, but
+// Unauthorized without one). Preferred: the server mints its own JWT from
+// the ONEMAP_EMAIL / ONEMAP_EMAIL_PASSWORD env vars and refreshes it
+// itself. Fallback: a token pasted from the OneMap site in ONEMAP_TOKEN is
+// used directly until it expires (it cannot renew itself). Either way the
+// credentials never go in the repo. Photon is the keyless fallback, but
 // Photon/Nominatim block the hosting server's datacenter IP, so from the
 // server they usually return nothing — the browser asks them directly
 // instead (see client/src/api.js photonSearchDirect). Never fail the
@@ -12,10 +13,24 @@ const SG_BBOX = '103.59,1.21,104.06,1.49'; // minLon,minLat,maxLon,maxLat
 const UA = 'SG-Delivery-Driver/1.0 (contact: adminsgdelivery@gmail.com)';
 const ONEMAP_EMAIL = process.env.ONEMAP_EMAIL || '';
 const ONEMAP_PASSWORD = process.env.ONEMAP_EMAIL_PASSWORD || '';
+const ONEMAP_TOKEN = process.env.ONEMAP_TOKEN || '';
 
 // Cached OneMap JWT: { token, expiry (unix seconds) }. Valid 3 days;
-// re-mint when it is missing or about to expire.
+// re-mint when it is missing or about to expire. A static token
+// (ONEMAP_TOKEN) cannot renew itself — once OneMap rejects it, stop
+// offering it so searches fall through to Photon instead of 401ing on
+// every keystroke.
 let oneMapToken = null;
+let staticTokenDead = false;
+
+function tokenExpiry(token) {
+  try {
+    const payload = JSON.parse(Buffer.from(String(token).split('.')[1], 'base64url').toString('utf8'));
+    return Number(payload.exp) || 0;
+  } catch {
+    return 0;
+  }
+}
 
 async function mintOneMapToken() {
   if (!ONEMAP_EMAIL || !ONEMAP_PASSWORD) return null;
@@ -39,6 +54,13 @@ async function mintOneMapToken() {
 async function getOneMapToken() {
   const now = Math.floor(Date.now() / 1000);
   if (oneMapToken && oneMapToken.expiry - now > 3600) return oneMapToken.token;
+  if (ONEMAP_TOKEN && !staticTokenDead) {
+    const expiry = tokenExpiry(ONEMAP_TOKEN);
+    if (expiry - now > 60) {
+      oneMapToken = { token: ONEMAP_TOKEN, expiry };
+      return oneMapToken.token;
+    }
+  }
   return mintOneMapToken();
 }
 
@@ -72,6 +94,7 @@ async function oneMapSearch(query, retry = true) {
     if (res.status === 401 || res.status === 403) {
       // Token expired or rejected — mint a fresh one and try once more.
       if (retry) {
+        if (oneMapToken && oneMapToken.token === ONEMAP_TOKEN) staticTokenDead = true;
         oneMapToken = null;
         const fresh = await mintOneMapToken();
         if (fresh) return oneMapSearch(query, false);
