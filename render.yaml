@@ -26,3 +26,6 @@ services:
         value: gpt-4o-mini
       # Set SUPABASE_PUBLISHABLE_KEY and (optionally) LLM_API_KEY in the
       # Render dashboard, not here — never commit a secret.
+      # ONEMAP_EMAIL and ONEMAP_EMAIL_PASSWORD (free OneMap account) enable
+      # OneMap address search from the server; without them search falls back
+      # to Photon asked directly from the phone.
