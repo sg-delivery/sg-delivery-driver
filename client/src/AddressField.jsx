@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { searchAddress, reverseGeocode, normAddressResult } from './api'
+import { searchAddress, reverseGeocode, normAddressResult, photonSearchDirect, nominatimReverseDirect } from './api'
 
 // Address field with live suggestions (250ms debounce, keyboard navigation).
 // Always offers "Use this address as typed" on drop-off; on pickup only when
@@ -46,10 +46,20 @@ export default function AddressField({
     setLoading(true)
     try {
       const data = await searchAddress(trimmed)
-      const raw = Array.isArray(data.results) ? data.results : Array.isArray(data) ? data : []
+      let raw = Array.isArray(data.results) ? data.results : Array.isArray(data) ? data : []
+      // The server's Photon/Nominatim calls are blocked from the hosting
+      // server, so it often returns nothing — ask Photon directly from the
+      // phone instead before giving up.
+      if (raw.length === 0) raw = await photonSearchDirect(trimmed)
       setResults(raw.map(normAddressResult).filter((r) => r && r.title))
     } catch {
-      setResults([])
+      // Server unreachable — still try Photon directly from the phone.
+      try {
+        const raw = await photonSearchDirect(trimmed)
+        setResults(raw.map(normAddressResult).filter((r) => r && r.title))
+      } catch {
+        setResults([])
+      }
     } finally {
       setLoading(false)
     }
@@ -114,9 +124,16 @@ export default function AddressField({
         const { latitude, longitude } = pos.coords
         try {
           const data = await reverseGeocode(latitude, longitude)
-          const address = data?.address || data?.display_name || 'Current location'
-          onChange({ address, lat: latitude, lng: longitude })
-          setQuery(address)
+          let address = data?.address || data?.display_name || ''
+          // Server reverse lookup is blocked from the hosting server — ask
+          // Nominatim directly from the phone before falling back.
+          if (!address || data?.geocodeFailed) {
+            const direct = await nominatimReverseDirect(latitude, longitude)
+            if (direct?.address) address = direct.address
+          }
+          const finalAddress = address || 'Current location'
+          onChange({ address: finalAddress, lat: latitude, lng: longitude })
+          setQuery(finalAddress)
           setGpsState('')
         } catch {
           // GPS failure still saves the coordinates so the fare stays exact.

@@ -296,3 +296,56 @@ export const setAiAdminReplies = (enabled) => apiCall('setAiAdminReplies', { ena
 
 export const searchAddress = (query) => apiCall('searchAddress', { query })
 export const reverseGeocode = (lat, lng) => apiCall('reverseGeocode', { lat, lng })
+
+// ---- direct geocoding from the browser ----
+// The hosting server's datacenter IP is blocked by Photon/Nominatim, so the
+// server search usually comes back empty. The phone asks them directly
+// instead — a normal browser request from a real user IP. Only used when
+// the server returns no results; never throws, returns [] / null on failure.
+const SG_BBOX = '103.59,1.21,104.06,1.49' // minLon,minLat,maxLon,maxLat
+
+export async function photonSearchDirect(query) {
+  const q = String(query || '').trim()
+  if (q.length < 2) return []
+  try {
+    const res = await fetch(
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&bbox=${SG_BBOX}`,
+    )
+    if (!res.ok) return []
+    const data = await res.json()
+    if (!data || !Array.isArray(data.features)) return []
+    return data.features
+      .map((f) => {
+        const p = f.properties || {}
+        const parts = [p.name, p.street, p.district, p.city].filter(Boolean)
+        const title =
+          p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || p.street || ''
+        const postcode = p.postcode ? `SINGAPORE ${p.postcode}` : 'SINGAPORE'
+        const detail = [...parts.slice(1), postcode].filter(Boolean).join(', ')
+        const address = [...parts, postcode].filter(Boolean).join(' ')
+        const coords = f.geometry ? f.geometry.coordinates : []
+        return { title, detail, address, lat: coords[1], lng: coords[0] }
+      })
+      .filter((r) => r.address && Number.isFinite(r.lat) && Number.isFinite(r.lng))
+  } catch {
+    return []
+  }
+}
+
+export async function nominatimReverseDirect(lat, lng) {
+  try {
+    const res = await fetch(
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&addressdetails=1`,
+    )
+    if (!res.ok) return null
+    const data = await res.json()
+    const a = (data && data.address) || {}
+    const house = [a.house_number, a.road].filter(Boolean).join(' ')
+    const road = a.road || a.suburb || a.neighbourhood || ''
+    const postcode = a.postcode ? `SINGAPORE ${a.postcode}` : 'SINGAPORE'
+    const address = [house || road, postcode].filter(Boolean).join(' ')
+    return { address: address || data.display_name || '', detail: data.display_name || '', lat, lng }
+  } catch {
+    return null
+  }
+}
