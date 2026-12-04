@@ -4,11 +4,11 @@
 // the ONEMAP_EMAIL / ONEMAP_EMAIL_PASSWORD env vars and refreshes it
 // itself. Fallback: a token pasted from the OneMap site in ONEMAP_TOKEN is
 // used directly until it expires (it cannot renew itself). Either way the
-// credentials never go in the repo. Photon is the keyless fallback, but
-// Photon/Nominatim block the hosting server's datacenter IP, so from the
-// server they usually return nothing — the browser asks them directly
-// instead (see client/src/api.js photonSearchDirect). Never fail the
-// request because one source is down.
+// credentials never go in the repo. The server asks OneMap only —
+// Photon/Nominatim block the hosting server's datacenter IP, so asking
+// them from the server just burns the timeout and slows every search;
+// the browser asks Photon directly instead (see client/src/api.js
+// photonSearchDirect). Never fail the request because one source is down.
 const SG_BBOX = '103.59,1.21,104.06,1.49'; // minLon,minLat,maxLon,maxLat
 const UA = 'SG-Delivery-Driver/1.0 (contact: adminsgdelivery@gmail.com)';
 const ONEMAP_EMAIL = process.env.ONEMAP_EMAIL || '';
@@ -117,26 +117,6 @@ async function oneMapSearch(query, retry = true) {
   }
 }
 
-async function photonSearch(query) {
-  const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(query)}&limit=8&bbox=${SG_BBOX}`;
-  try {
-    const data = await fetchJson(url);
-    if (!data || !Array.isArray(data.features)) return [];
-    return data.features.map((f) => {
-      const p = f.properties || {};
-      const parts = [p.name, p.street, p.district, p.city].filter(Boolean);
-      const title = p.name || [p.housenumber, p.street].filter(Boolean).join(' ') || p.street || '';
-      const postcode = p.postcode ? `SINGAPORE ${p.postcode}` : 'SINGAPORE';
-      const detail = [...parts.slice(1), postcode].filter(Boolean).join(', ');
-      const address = [...parts, postcode].filter(Boolean).join(' ');
-      const [lng, lat] = f.geometry.coordinates;
-      return { title, detail, address, lat, lng };
-    }).filter((r) => r.address && Number.isFinite(r.lat) && Number.isFinite(r.lng));
-  } catch (e) {
-    return [];
-  }
-}
-
 function dedupe(results) {
   const seen = new Set();
   const out = [];
@@ -152,11 +132,15 @@ function dedupe(results) {
 async function searchAddress(query) {
   const q = String(query || '').trim();
   if (q.length < 2) return [];
-  let results = dedupe([...(await oneMapSearch(q)), ...(await photonSearch(q))]);
+  // OneMap only. Server-side Photon never answers from the hosting
+  // server's datacenter IP, so asking it just burns the 8s timeout on
+  // every search and makes the whole list slow — the phone asks Photon
+  // directly instead (see client/src/api.js photonSearchDirect).
+  let results = await oneMapSearch(q);
   if (results.length < 3) {
     const expanded = expandAbbreviations(q);
     if (expanded !== q) {
-      results = dedupe([...results, ...(await oneMapSearch(expanded)), ...(await photonSearch(expanded))]);
+      results = dedupe([...results, ...(await oneMapSearch(expanded))]);
     }
   }
   return results.slice(0, 12);
