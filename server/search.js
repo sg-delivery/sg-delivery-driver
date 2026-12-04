@@ -24,6 +24,7 @@ async function mintOneMapToken() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ email: ONEMAP_EMAIL, password: ONEMAP_PASSWORD }),
+      signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return null;
     const data = await res.json();
@@ -55,7 +56,7 @@ function expandAbbreviations(q) {
 }
 
 async function fetchJson(url, headers = {}) {
-  const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers } });
+  const res = await fetch(url, { headers: { 'User-Agent': UA, ...headers }, signal: AbortSignal.timeout(8000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json();
 }
@@ -67,7 +68,7 @@ async function oneMapSearch(query, retry = true) {
   if (!token) return [];
   const url = `https://www.onemap.gov.sg/api/common/elastic/search?searchVal=${encodeURIComponent(query)}&returnGeom=Y&getAddrDetails=Y&pageNum=1`;
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, Authorization: token } });
+    const res = await fetch(url, { headers: { 'User-Agent': UA, Authorization: token }, signal: AbortSignal.timeout(8000) });
     if (res.status === 401 || res.status === 403) {
       // Token expired or rejected — mint a fresh one and try once more.
       if (retry) {
