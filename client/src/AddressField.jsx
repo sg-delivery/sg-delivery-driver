@@ -54,57 +54,75 @@ export default function AddressField({
     const myId = ++searchIdRef.current
     const isLatest = () => myId === searchIdRef.current
     setLoading(true)
-    // Ask the server and Photon at the same time. The server (OneMap, once
-    // configured) is authoritative, but it is slow from the hosting server,
-    // so Photon answers straight from the phone and shows first. Waiting
-    // for the server first is what made the list appear late and then vanish
-    // when a slower reply for an earlier query landed afterwards.
-    const [serverRes, directRes] = await Promise.allSettled([
-      searchAddress(trimmed),
-      photonSearchDirect(trimmed),
-    ])
-    // A newer search has started since — this reply is stale, ignore it.
-    if (!isLatest()) return
-    const seen = new Set()
-    const merged = []
-    const pushAll = (list) => {
-      for (const r of list) {
-        const n = normAddressResult(r)
-        if (!n || !n.title) continue
-        const key = `${n.title}|${n.lat ?? ''}|${n.lng ?? ''}`
-        if (seen.has(key)) continue
-        seen.add(key)
-        merged.push(n)
+    // Two sources, shown as they land — never wait for the slow one before
+    // showing the fast one. Photon answers straight from the phone in well
+    // under a second; the server (OneMap) follows a moment later. Waiting
+    // for both to finish first is what made the list feel slow.
+    let serverList = null
+    let directList = null
+    let settled = 0
+    const renderMerged = () => {
+      if (!isLatest()) return
+      const seen = new Set()
+      const merged = []
+      const pushAll = (list) => {
+        for (const r of list || []) {
+          const n = normAddressResult(r)
+          if (!n || !n.title) continue
+          const key = `${n.title}|${n.lat ?? ''}|${n.lng ?? ''}`
+          if (seen.has(key)) continue
+          seen.add(key)
+          merged.push(n)
+        }
+      }
+      pushAll(serverList)
+      pushAll(directList)
+      if (merged.length > 0) {
+        resultsQueryRef.current = trimmed
+        setResults(merged)
+      } else if (
+        resultsQueryRef.current &&
+        trimmed.toLowerCase().startsWith(resultsQueryRef.current.toLowerCase())
+      ) {
+        // Still typing the same address forward and the longer text has no
+        // match yet — keep the last good suggestions on screen instead of
+        // flashing back to "Use as typed". They stay until the customer taps
+        // one or places the order.
+      } else {
+        resultsQueryRef.current = ''
+        setResults([])
       }
     }
-    const serverList =
-      serverRes.status === 'fulfilled'
-        ? Array.isArray(serverRes.value?.results)
-          ? serverRes.value.results
-          : Array.isArray(serverRes.value)
-            ? serverRes.value
-            : []
-        : []
-    const directList =
-      directRes.status === 'fulfilled' && Array.isArray(directRes.value) ? directRes.value : []
-    pushAll(serverList)
-    pushAll(directList)
-    if (merged.length > 0) {
-      resultsQueryRef.current = trimmed
-      setResults(merged)
-    } else if (
-      resultsQueryRef.current &&
-      trimmed.toLowerCase().startsWith(resultsQueryRef.current.toLowerCase())
-    ) {
-      // Still typing the same address forward and the longer text has no
-      // match yet — keep the last good suggestions on screen instead of
-      // flashing back to "Use as typed". They stay until the customer taps
-      // one or places the order.
-    } else {
-      resultsQueryRef.current = ''
-      setResults([])
+    const legDone = () => {
+      settled += 1
+      if (settled >= 2 && isLatest()) setLoading(false)
     }
-    setLoading(false)
+    // Photon from the phone: show it the moment it lands.
+    photonSearchDirect(trimmed)
+      .then((list) => {
+        directList = Array.isArray(list) ? list : []
+        renderMerged()
+        legDone()
+      })
+      .catch(() => {
+        directList = []
+        renderMerged()
+        legDone()
+      })
+    // Server (OneMap): give it 5 seconds, then stop waiting — a sleeping
+    // server must never hold the list hostage. Photon already covers it.
+    const serverVal = await Promise.race([
+      searchAddress(trimmed).catch(() => null),
+      new Promise((resolve) => setTimeout(() => resolve(null), 5000)),
+    ])
+    if (!isLatest()) return
+    serverList = Array.isArray(serverVal?.results)
+      ? serverVal.results
+      : Array.isArray(serverVal)
+        ? serverVal
+        : []
+    renderMerged()
+    legDone()
   }
 
   const handleInput = (text) => {
