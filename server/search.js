@@ -159,7 +159,7 @@ async function searchAddress(query) {
       results = dedupe([...results, ...(await oneMapSearch(expanded)), ...(await photonSearch(expanded))]);
     }
   }
-  return results.slice(0, 8);
+  return results.slice(0, 12);
 }
 
 async function reverseGeocode(lat, lng) {
