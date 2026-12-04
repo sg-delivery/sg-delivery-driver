@@ -22,6 +22,13 @@ export default function AddressField({
   const boxRef = useRef(null)
   const debounceRef = useRef(null)
   const lastQueryRef = useRef('')
+  // Guards against out-of-order search replies: only the newest search may
+  // update the list. Without this, a slow reply for an earlier, shorter
+  // query lands after the good results and wipes them — the suggestion
+  // flashes up, then vanishes while the customer is still typing.
+  const searchIdRef = useRef(0)
+  // The query that produced the suggestions currently on screen.
+  const resultsQueryRef = useRef('')
 
   // Keep the input in sync when the parent sets the address (e.g. Swap, GPS).
   useEffect(() => {
@@ -40,29 +47,64 @@ export default function AddressField({
     const trimmed = q.trim()
     if (trimmed.length < 2) {
       setResults([])
+      resultsQueryRef.current = ''
       setLoading(false)
       return
     }
+    const myId = ++searchIdRef.current
+    const isLatest = () => myId === searchIdRef.current
     setLoading(true)
-    try {
-      const data = await searchAddress(trimmed)
-      let raw = Array.isArray(data.results) ? data.results : Array.isArray(data) ? data : []
-      // The server's Photon/Nominatim calls are blocked from the hosting
-      // server, so it often returns nothing — ask Photon directly from the
-      // phone instead before giving up.
-      if (raw.length === 0) raw = await photonSearchDirect(trimmed)
-      setResults(raw.map(normAddressResult).filter((r) => r && r.title))
-    } catch {
-      // Server unreachable — still try Photon directly from the phone.
-      try {
-        const raw = await photonSearchDirect(trimmed)
-        setResults(raw.map(normAddressResult).filter((r) => r && r.title))
-      } catch {
-        setResults([])
+    // Ask the server and Photon at the same time. The server (OneMap, once
+    // configured) is authoritative, but it is slow from the hosting server,
+    // so Photon answers straight from the phone and shows first. Waiting
+    // for the server first is what made the list appear late and then vanish
+    // when a slower reply for an earlier query landed afterwards.
+    const [serverRes, directRes] = await Promise.allSettled([
+      searchAddress(trimmed),
+      photonSearchDirect(trimmed),
+    ])
+    // A newer search has started since — this reply is stale, ignore it.
+    if (!isLatest()) return
+    const seen = new Set()
+    const merged = []
+    const pushAll = (list) => {
+      for (const r of list) {
+        const n = normAddressResult(r)
+        if (!n || !n.title) continue
+        const key = `${n.title}|${n.lat ?? ''}|${n.lng ?? ''}`
+        if (seen.has(key)) continue
+        seen.add(key)
+        merged.push(n)
       }
-    } finally {
-      setLoading(false)
     }
+    const serverList =
+      serverRes.status === 'fulfilled'
+        ? Array.isArray(serverRes.value?.results)
+          ? serverRes.value.results
+          : Array.isArray(serverRes.value)
+            ? serverRes.value
+            : []
+        : []
+    const directList =
+      directRes.status === 'fulfilled' && Array.isArray(directRes.value) ? directRes.value : []
+    pushAll(serverList)
+    pushAll(directList)
+    if (merged.length > 0) {
+      resultsQueryRef.current = trimmed
+      setResults(merged)
+    } else if (
+      resultsQueryRef.current &&
+      trimmed.toLowerCase().startsWith(resultsQueryRef.current.toLowerCase())
+    ) {
+      // Still typing the same address forward and the longer text has no
+      // match yet — keep the last good suggestions on screen instead of
+      // flashing back to "Use as typed". They stay until the customer taps
+      // one or places the order.
+    } else {
+      resultsQueryRef.current = ''
+      setResults([])
+    }
+    setLoading(false)
   }
 
   const handleInput = (text) => {
