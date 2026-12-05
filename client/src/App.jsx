@@ -47,6 +47,14 @@ import {
 
 const STALE_ACCOUNT_ERROR = 'Driver account not found.'
 
+// Suspension notice: the staff-set reason when one is on the account.
+function suspendedMessage(drv) {
+  const reason = String(drv?.suspendedReason || drv?.suspended_reason || '').trim()
+  return reason
+    ? `Your account is suspended. ${reason}`
+    : 'Your account is suspended. Please contact our staff for help.'
+}
+
 // Three short chimes for a new job (Web Audio, no audio file needed).
 function playNewJobChime() {
   try {
@@ -374,7 +382,11 @@ export default function App() {
 
   const handleLogin = async (loginId, password) => {
     const data = await loginDriver(loginId, password)
-    enterSignedIn(data)
+    const drv = enterSignedIn(data)
+    // A suspended driver is told right away on sign-in.
+    if (drv && drv.suspended === true) {
+      setNotice(suspendedMessage(drv))
+    }
   }
 
   const handleSignup = async (body) => {
@@ -433,6 +445,11 @@ export default function App() {
       setNotice('Your account is waiting for approval from our staff. You\'ll be able to go on duty once approved.')
       return
     }
+    // Suspended drivers cannot go online — the server refuses it too.
+    if (next && driver?.suspended === true) {
+      setNotice(suspendedMessage(driver))
+      return
+    }
     try {
       await setDriverDuty(getToken(), next)
     } catch {
@@ -481,6 +498,10 @@ export default function App() {
   // Staff approval: a missing flag (older saved session) counts as
   // approved, so existing drivers keep working.
   const isApproved = driver?.approved !== false
+
+  // Staff suspension: a missing flag (older saved session) counts as
+  // not suspended, so existing drivers keep working.
+  const isSuspended = driver?.suspended === true
 
   // ---- render ----
 
@@ -594,7 +615,7 @@ export default function App() {
           <button
             type="button"
             onClick={toggleDuty}
-            disabled={!isApproved && !onDuty}
+            disabled={(!isApproved || isSuspended) && !onDuty}
             className={`rounded-full px-3 py-1.5 text-xs font-bold disabled:opacity-40 ${
               onDuty ? 'bg-gray-200 text-gray-700' : 'bg-brand-600 text-white'
             }`}
@@ -658,6 +679,8 @@ export default function App() {
             gpsState={gpsState}
             onDuty={onDuty}
             isApproved={isApproved}
+            isSuspended={isSuspended}
+            suspendedReason={driver?.suspendedReason || ''}
             hasActiveJob={hasActiveJob}
             highlightJobId={highlightJobId}
             onAccept={handleAccept}

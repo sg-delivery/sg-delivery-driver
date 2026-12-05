@@ -151,6 +151,10 @@ export function normDriver(d) {
     // Staff approval. A missing value (older saved session) means
     // approved, so existing drivers keep working.
     approved: d.approved ?? true,
+    // Staff suspension. A missing value (older saved session) means
+    // not suspended, so existing drivers keep working.
+    suspended: d.suspended ?? false,
+    suspendedReason: d.suspended_reason ?? d.suspendedReason ?? '',
   }
 }
 
