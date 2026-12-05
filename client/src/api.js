@@ -148,6 +148,9 @@ export function normDriver(d) {
     rating: d.rating ?? d.star_rating ?? null,
     completedJobs: d.completed_jobs ?? d.completedJobs ?? 0,
     onDuty: d.on_duty ?? d.onDuty ?? false,
+    // Staff approval. A missing value (older saved session) means
+    // approved, so existing drivers keep working.
+    approved: d.approved ?? true,
   }
 }
 

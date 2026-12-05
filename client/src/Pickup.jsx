@@ -229,6 +229,7 @@ export default function Pickup({
   gps,
   gpsState,
   onDuty,
+  isApproved = true,
   hasActiveJob,
   highlightJobId,
   onAccept,
@@ -245,6 +246,32 @@ export default function Pickup({
       }),
     [orders, enabledJobTypes, preferences, distancePick, headingHome, gps],
   )
+
+  // Staff approval gate: while the account waits for approval there is
+  // no job list and no way to go online — the header Go Online button
+  // is disabled in App.jsx.
+  if (!isApproved) {
+    return (
+      <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">
+        <div className="flex items-center justify-between">
+          <h1 className="text-lg font-bold">Available jobs</h1>
+          <button
+            type="button"
+            onClick={onRefresh}
+            className="text-sm font-semibold text-brand-600"
+          >
+            Refresh
+          </button>
+        </div>
+        <div className="rounded-2xl bg-white border border-gray-200 p-5 text-center">
+          <div className="font-bold">Waiting for approval</div>
+          <p className="text-sm text-gray-500 mt-1">
+            Your account is waiting for approval from our staff. You&apos;ll be able to go on duty once approved.
+          </p>
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">

@@ -369,6 +369,7 @@ export default function App() {
     setSignedIn(true)
     setNotice('')
     setView('pickup')
+    return drv
   }
 
   const handleLogin = async (loginId, password) => {
@@ -378,7 +379,12 @@ export default function App() {
 
   const handleSignup = async (body) => {
     const data = await registerDriver(body)
-    enterSignedIn(data)
+    const drv = enterSignedIn(data)
+    // A new sign-up waits for staff approval: the Pickup tab shows the
+    // waiting state, and the message is shown here too right away.
+    if (drv && drv.approved === false) {
+      setNotice('Your account is waiting for approval from our staff. You\'ll be able to go on duty once approved.')
+    }
   }
 
   const handleReset = async (loginId, newPassword) => {
@@ -422,6 +428,11 @@ export default function App() {
 
   const toggleDuty = async () => {
     const next = !onDuty
+    // Unapproved drivers cannot go online — the server refuses it too.
+    if (next && driver?.approved === false) {
+      setNotice('Your account is waiting for approval from our staff. You\'ll be able to go on duty once approved.')
+      return
+    }
     try {
       await setDriverDuty(getToken(), next)
     } catch {
@@ -466,6 +477,10 @@ export default function App() {
   const hasActiveJob = orders.some((o) =>
     ['accepted', 'arrived', 'picked_up'].includes(o.status),
   )
+
+  // Staff approval: a missing flag (older saved session) counts as
+  // approved, so existing drivers keep working.
+  const isApproved = driver?.approved !== false
 
   // ---- render ----
 
@@ -579,7 +594,8 @@ export default function App() {
           <button
             type="button"
             onClick={toggleDuty}
-            className={`rounded-full px-3 py-1.5 text-xs font-bold ${
+            disabled={!isApproved && !onDuty}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold disabled:opacity-40 ${
               onDuty ? 'bg-gray-200 text-gray-700' : 'bg-brand-600 text-white'
             }`}
           >
@@ -641,6 +657,7 @@ export default function App() {
             gps={gps}
             gpsState={gpsState}
             onDuty={onDuty}
+            isApproved={isApproved}
             hasActiveJob={hasActiveJob}
             highlightJobId={highlightJobId}
             onAccept={handleAccept}
