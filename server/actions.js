@@ -50,6 +50,19 @@ function requireApproved(driver) {
   }
 }
 
+// Staff suspension: a suspended driver cannot work until staff
+// reinstate them in the Staff app. Only an explicit true blocks — a
+// missing value is treated as not suspended, so existing drivers keep
+// working.
+function requireNotSuspended(driver) {
+  if (driver.suspended === true) {
+    const reason = (driver.suspended_reason || '').trim();
+    err(reason
+      ? `Your account is suspended. ${reason}`
+      : 'Your account is suspended. Please contact our staff for help.');
+  }
+}
+
 async function getDriverRowById(id) {
   const rows = await sb.get('delivery_drivers', {
     select: '*',
@@ -668,6 +681,8 @@ async function getDriverProfile(body) {
       accountHolderName: rest.account_holder_name,
       onDuty: rest.on_duty,
       approved: rest.approved,
+      suspended: rest.suspended,
+      suspendedReason: rest.suspended_reason,
       subagentId: rest.subagent_id,
       jobTypesEnabled: rest.job_types_enabled || [],
       jobTypesUnlocked: rest.job_types_unlocked || [],
@@ -855,6 +870,8 @@ async function listOrders(body) {
   // Unapproved drivers see no jobs at all (their own list is empty too —
   // they cannot have accepted one before approval).
   requireApproved(driver);
+  // Suspended drivers see no jobs at all, same as unapproved.
+  requireNotSuspended(driver);
   const scope = String(body.scope || 'all').toLowerCase();
   const limit = Math.min(Math.max(parseInt(body.limit, 10) || 100, 1), 100);
   const enabled = (driver.job_types_enabled || []).map((k) => normalizeVehicleKey(k)).filter(Boolean);
@@ -935,6 +952,7 @@ async function driverInProgressJob(phone) {
 async function acceptOrder(body) {
   const { driver } = await requireDriver(body);
   requireApproved(driver);
+  requireNotSuspended(driver);
   const { uuid, rank } = await resolveSgId(body.id);
   const order = await getOrderByUuid(uuid);
   // ONE-JOB-AT-A-TIME GUARD (server-side, mandatory).
@@ -1282,8 +1300,10 @@ async function setDriverDuty(body) {
   const onDuty = body.onDuty === true || body.onDuty === 'true' || body.onDuty === 1;
   const offDuty = body.onDuty === false || body.onDuty === 'false' || body.onDuty === 0;
   if (!onDuty && !offDuty) err('Please say whether you are going on duty or off duty.');
-  // Going on duty needs staff approval; going off duty always works.
+  // Going on duty needs staff approval and a non-suspended account;
+  // going off duty always works.
   if (onDuty) requireApproved(driver);
+  if (onDuty) requireNotSuspended(driver);
   await sb.patch('delivery_drivers', {
     on_duty: onDuty,
     updated_at: new Date().toISOString(),

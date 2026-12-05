@@ -73,7 +73,7 @@ async function findDriverByLoginId(loginId) {
   const phone = normalizePhone(loginId);
   const email = normalizeEmail(loginId);
   const rows = await sb.get('delivery_drivers', {
-    select: 'id,full_name,phone,email,password_hash,approved,created_at',
+    select: 'id,full_name,phone,email,password_hash,approved,suspended,suspended_reason,created_at',
     or: `(phone.eq.${phone},email.eq.${email})`,
     limit: '2',
   });
@@ -98,6 +98,11 @@ function publicDriver(row) {
     // app; false while the account waits. May be undefined on rows
     // read before the column existed — the client treats that as approved.
     approved: row.approved,
+    // Staff suspension: true while the account is suspended in the
+    // Staff app. May be undefined on rows read before the columns
+    // existed — the client treats that as not suspended.
+    suspended: row.suspended,
+    suspendedReason: row.suspended_reason,
   };
 }
 
