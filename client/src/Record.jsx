@@ -26,7 +26,21 @@ function fileToBase64(file) {
   })
 }
 
-function PhotoUpload({ label, onUploaded, disabled, busy, doneUrl }) {
+// One button that takes the photo AND advances the job in the same step.
+// Tapping opens the camera; the photo uploads through the existing
+// proof-photos path, then the stage advances. If the photo is cancelled
+// or the upload fails, the stage does NOT advance. When the photo is
+// already stored (e.g. the advance failed after a good upload), the
+// button advances straight away without opening the camera again.
+function PhotoAdvanceButton({
+  buttonLabel,
+  advanceLabel,
+  photoDone,
+  busy,
+  buttonClass,
+  onTakePhoto,
+  onAdvance,
+}) {
   const [error, setError] = useState('')
   const inputRef = useRef(null)
   const [localBusy, setLocalBusy] = useState(false)
@@ -34,12 +48,12 @@ function PhotoUpload({ label, onUploaded, disabled, busy, doneUrl }) {
   const pick = async (e) => {
     const file = e.target.files?.[0]
     e.target.value = ''
-    if (!file) return
+    if (!file) return // photo cancelled — the stage does not advance
     setError('')
     setLocalBusy(true)
     try {
       const base64 = await fileToBase64(file)
-      await onUploaded(base64)
+      await onTakePhoto(base64)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -47,16 +61,7 @@ function PhotoUpload({ label, onUploaded, disabled, busy, doneUrl }) {
     }
   }
 
-  if (doneUrl) {
-    return (
-      <div className="rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-700">
-        ✓ {label} uploaded
-        <a href={doneUrl} target="_blank" rel="noreferrer" className="ml-2 font-semibold underline">
-          View photo
-        </a>
-      </div>
-    )
-  }
+  const busyNow = busy || localBusy
 
   return (
     <div>
@@ -67,15 +72,20 @@ function PhotoUpload({ label, onUploaded, disabled, busy, doneUrl }) {
         capture="environment"
         className="hidden"
         onChange={pick}
-        disabled={disabled || busy || localBusy}
+        disabled={busyNow}
       />
       <button
         type="button"
-        onClick={() => inputRef.current?.click()}
-        disabled={disabled || busy || localBusy}
-        className="w-full rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-semibold text-gray-700 disabled:opacity-50"
+        onClick={() => {
+          if (photoDone) onAdvance()
+          else inputRef.current?.click()
+        }}
+        disabled={busyNow}
+        className={`w-full rounded-lg py-3 text-sm font-semibold text-white disabled:opacity-50 ${
+          buttonClass || 'bg-brand-600'
+        }`}
       >
-        {localBusy || busy ? 'Uploading…' : `📷 Take ${label}`}
+        {busyNow ? 'Uploading…' : photoDone ? advanceLabel : buttonLabel}
       </button>
       {error && <div className="text-sm text-red-600 mt-1">{error}</div>}
     </div>
@@ -235,7 +245,31 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
         Navigate in Google Maps
       </a>
 
-      {/* Stage buttons + required photos */}
+      {/* Photos taken so far — stay visible after the stage moves on */}
+      {(order.pickupPhotoUrl || order.dropoffPhotoUrl) && (
+        <div className="mt-3 flex flex-wrap gap-3 text-xs font-semibold">
+          {order.pickupPhotoUrl && (
+            <span className="text-green-700">
+              ✓ Pickup photo{' '}
+              <a href={order.pickupPhotoUrl} target="_blank" rel="noreferrer" className="underline">
+                View
+              </a>
+            </span>
+          )}
+          {order.dropoffPhotoUrl && (
+            <span className="text-green-700">
+              ✓ Delivery photo{' '}
+              <a href={order.dropoffPhotoUrl} target="_blank" rel="noreferrer" className="underline">
+                View
+              </a>
+            </span>
+          )}
+        </div>
+      )}
+
+      {/* Stage buttons — the photo IS the advance: taking it uploads it and
+          moves the job on in the same step. "Arrived" stays a plain button
+          (no photo). */}
       <div className="mt-4 space-y-2">
         {error && (
           <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm text-red-700">
@@ -256,57 +290,62 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
 
         {stage === 'arrived' && (
           <>
-            <PhotoUpload
-              label="pickup photo"
-              disabled={busy}
+            <PhotoAdvanceButton
+              buttonLabel="📷 Take pickup photo — Picked up"
+              advanceLabel="Picked up — head to drop-off"
+              photoDone={pickupPhotoDone}
               busy={busy}
-              doneUrl={pickupPhotoDone ? order.pickupPhotoUrl : ''}
-              onUploaded={async (base64) => {
-                await uploadPickupPhoto(getToken(), order.id, base64)
-                setPickupPhotoDone(true)
-                onChanged()
+              onTakePhoto={async (base64) => {
+                setError('')
+                setBusy(true)
+                try {
+                  await uploadPickupPhoto(getToken(), order.id, base64)
+                  setPickupPhotoDone(true)
+                  await advanceOrder(getToken(), order.id, 'picked_up')
+                  onChanged()
+                } catch (err) {
+                  setError(err.message)
+                } finally {
+                  setBusy(false)
+                }
               }}
+              onAdvance={() => doAdvance('picked_up')}
             />
             <p className="text-xs text-gray-500">
-              A photo of the item at pickup is required before you head to the drop-off.
+              Take a photo of the item at pickup — it marks the job Picked up in the same step.
               The customer will see it in My Orders.
             </p>
-            <button
-              type="button"
-              onClick={() => doAdvance('picked_up')}
-              disabled={busy || !pickupPhotoDone}
-              className="w-full rounded-lg bg-brand-600 py-3 text-sm font-semibold text-white disabled:opacity-50"
-            >
-              Picked up — head to drop-off
-            </button>
           </>
         )}
 
         {stage === 'picked_up' && (
           <>
-            <PhotoUpload
-              label="proof-of-delivery photo"
-              disabled={busy}
+            <PhotoAdvanceButton
+              buttonLabel="📷 Take delivery photo — Complete"
+              advanceLabel="Complete delivery"
+              photoDone={deliveryPhotoDone}
               busy={busy}
-              doneUrl={deliveryPhotoDone ? order.dropoffPhotoUrl : ''}
-              onUploaded={async (base64) => {
-                await uploadDeliveryPhoto(getToken(), order.id, base64)
-                setDeliveryPhotoDone(true)
-                onChanged()
+              buttonClass="bg-green-600"
+              onTakePhoto={async (base64) => {
+                setError('')
+                setBusy(true)
+                try {
+                  await uploadDeliveryPhoto(getToken(), order.id, base64)
+                  setDeliveryPhotoDone(true)
+                  await advanceOrder(getToken(), order.id, 'delivered')
+                  onChanged()
+                } catch (err) {
+                  setError(err.message)
+                } finally {
+                  setBusy(false)
+                }
               }}
+              onAdvance={() => doAdvance('delivered')}
             />
             <p className="text-xs text-gray-500">
-              A proof-of-delivery photo is required at the drop-off before completion.
+              Take a proof-of-delivery photo at the drop-off — it completes the job in the same step.
               The customer will see it in My Orders.
             </p>
-            <button
-              type="button"
-              onClick={() => doAdvance('delivered')}
-              disabled={busy || !deliveryPhotoDone}
-              className="w-full rounded-lg bg-green-600 py-3 text-sm font-semibold text-white disabled:opacity-50"
-            >
-              Complete delivery
-            </button>
           </>
         )}
       </div>

@@ -63,6 +63,10 @@ export function normSgNumber(o) {
 
 export function normOrder(o) {
   if (!o) return null
+  // The server stores the "arrived at pickup" stage as 'at_pickup' in the
+  // database; the client calls that stage 'arrived' everywhere, so map it
+  // here and every status check below works as designed.
+  const status = o.status === 'at_pickup' ? 'arrived' : o.status || ''
   const route = o.route || {}
   const units = o.units || {}
   const pickupAddress =
@@ -73,7 +77,7 @@ export function normOrder(o) {
     raw: o,
     id: o.id,
     sgNumber: normSgNumber(o),
-    status: o.status || '',
+    status,
     createdAt: o.created_at ?? o.createdAt ?? '',
     pickupAt: o.pickup_at ?? o.pickupAt ?? o.scheduled_at ?? o.scheduledAt ?? '',
     scheduledAt: o.scheduled_at ?? o.scheduledAt ?? '',

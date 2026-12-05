@@ -70,6 +70,44 @@ function playNewJobChime() {
   }
 }
 
+// Voice announcement for a new job (speechSynthesis, no audio file).
+// Speaks once, after cancelling anything already being said. Skips
+// silently when the browser has no speech synthesis. The short delay
+// after cancel() is deliberate: speaking in the same tick as cancel()
+// is dropped by Chrome on Android.
+function speakNewJob(text) {
+  try {
+    if (!('speechSynthesis' in window)) return
+    window.speechSynthesis.cancel()
+    const u = new SpeechSynthesisUtterance(text)
+    u.lang = 'en-SG'
+    setTimeout(() => {
+      try {
+        window.speechSynthesis.speak(u)
+      } catch {}
+    }, 100)
+  } catch {
+    // Voice is a nice-to-have; a silent banner still shows.
+  }
+}
+
+function stopSpeaking() {
+  try {
+    if ('speechSynthesis' in window) window.speechSynthesis.cancel()
+  } catch {}
+}
+
+// Short pickup area for speaking: the street part of the address.
+function shortPickupArea(address) {
+  const a = String(address || '').split(',')[0].trim()
+  return (a || 'pickup').slice(0, 48)
+}
+
+function spokenFare(fareCents) {
+  const dollars = (Number(fareCents) || 0) / 100
+  return dollars.toFixed(2).replace(/\.00$/, '')
+}
+
 function MissionScreen() {
   return (
     <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">
@@ -113,6 +151,15 @@ export default function App() {
   const [newJob, setNewJob] = useState(null) // {id, sgNumber} banner
   const [acceptedBanner, setAcceptedBanner] = useState('')
   const [highlightJobId, setHighlightJobId] = useState(null)
+  // Voice announcements for new jobs — speaker ON by default; the driver
+  // can switch it off in the ≡ side bar. Persisted on this phone only.
+  const [voiceOn, setVoiceOn] = useState(() => {
+    try {
+      return localStorage.getItem('sgd_voice') !== 'off'
+    } catch {
+      return true
+    }
+  })
 
   const seenJobIdsRef = useRef(new Set())
   const baselineRef = useRef(new Set())
@@ -257,9 +304,16 @@ export default function App() {
       const first = fresh[0]
       setNewJob({ id: first.id, sgNumber: first.sgNumber })
       playNewJobChime()
+      // Same conditions as the chime and banner: On Duty, a job that
+      // appeared after going on duty, announced once.
+      if (voiceOn) {
+        speakNewJob(
+          `New job. Pickup ${shortPickupArea(first.pickupAddress)}, ${spokenFare(first.fareCents)} dollars.`,
+        )
+      }
       if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200])
     }
-  }, [orders, onDuty])
+  }, [orders, onDuty, voiceOn])
 
   // ---- on-duty GPS ----
   // Save the driver's position every 10s while On Duty (server sends
@@ -374,7 +428,19 @@ export default function App() {
       // Duty is also kept locally so a failed save does not strand the UI.
     }
     setOnDuty(next)
-    if (!next) setNewJob(null)
+    if (!next) {
+      setNewJob(null)
+      stopSpeaking()
+    }
+  }
+
+  const toggleVoice = () => {
+    const next = !voiceOn
+    setVoiceOn(next)
+    try {
+      localStorage.setItem('sgd_voice', next ? 'on' : 'off')
+    } catch {}
+    if (!next) stopSpeaking()
   }
 
   const handleAccept = async (order) => {
@@ -656,7 +722,21 @@ export default function App() {
                 </button>
               ))}
             </nav>
-            <div className="p-4 border-t border-gray-200">
+            <div className="p-4 border-t border-gray-200 space-y-2">
+              <button
+                type="button"
+                onClick={toggleVoice}
+                className="w-full flex items-center justify-between rounded-lg border border-gray-300 px-3 py-2.5 text-sm font-semibold text-gray-700"
+              >
+                <span>🔊 Voice announcements</span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                    voiceOn ? 'bg-green-100 text-green-700' : 'bg-gray-200 text-gray-600'
+                  }`}
+                >
+                  {voiceOn ? 'On' : 'Off'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => handleLogout()}
