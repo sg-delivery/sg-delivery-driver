@@ -41,6 +41,15 @@ async function requireDriver(body) {
   return { driver: rows[0], session };
 }
 
+// Staff approval gate: a new driver cannot work until staff approve
+// them in the Staff app. Only an explicit false blocks — a missing
+// value is treated as approved, so existing drivers keep working.
+function requireApproved(driver) {
+  if (driver.approved === false) {
+    err('Your account is waiting for approval from our staff. You\'ll be able to go on duty once approved.');
+  }
+}
+
 async function getDriverRowById(id) {
   const rows = await sb.get('delivery_drivers', {
     select: '*',
@@ -532,6 +541,10 @@ async function registerDriver(body) {
     job_types_unlocked: [jobKey],
     job_types_enabled: [jobKey],
     on_duty: false,
+    // New drivers wait for staff approval before they can drive.
+    // The Staff app approves them; until then the server refuses
+    // duty, job lists and accepts (see requireApproved).
+    approved: false,
     password_hash: auth.hashPassword(phone, body.password),
   };
   const inserted = await sb.post('delivery_drivers', row);
@@ -654,6 +667,7 @@ async function getDriverProfile(body) {
       hasBankDetails: Boolean(rest.bank_name && bankAccountNumber),
       accountHolderName: rest.account_holder_name,
       onDuty: rest.on_duty,
+      approved: rest.approved,
       subagentId: rest.subagent_id,
       jobTypesEnabled: rest.job_types_enabled || [],
       jobTypesUnlocked: rest.job_types_unlocked || [],
@@ -838,6 +852,9 @@ function jobPassesPrefs(order, prefs, distancePick, gps) {
 
 async function listOrders(body) {
   const { driver } = await requireDriver(body);
+  // Unapproved drivers see no jobs at all (their own list is empty too —
+  // they cannot have accepted one before approval).
+  requireApproved(driver);
   const scope = String(body.scope || 'all').toLowerCase();
   const limit = Math.min(Math.max(parseInt(body.limit, 10) || 100, 1), 100);
   const enabled = (driver.job_types_enabled || []).map((k) => normalizeVehicleKey(k)).filter(Boolean);
@@ -917,6 +934,7 @@ async function driverInProgressJob(phone) {
 
 async function acceptOrder(body) {
   const { driver } = await requireDriver(body);
+  requireApproved(driver);
   const { uuid, rank } = await resolveSgId(body.id);
   const order = await getOrderByUuid(uuid);
   // ONE-JOB-AT-A-TIME GUARD (server-side, mandatory).
@@ -1264,6 +1282,8 @@ async function setDriverDuty(body) {
   const onDuty = body.onDuty === true || body.onDuty === 'true' || body.onDuty === 1;
   const offDuty = body.onDuty === false || body.onDuty === 'false' || body.onDuty === 0;
   if (!onDuty && !offDuty) err('Please say whether you are going on duty or off duty.');
+  // Going on duty needs staff approval; going off duty always works.
+  if (onDuty) requireApproved(driver);
   await sb.patch('delivery_drivers', {
     on_duty: onDuty,
     updated_at: new Date().toISOString(),

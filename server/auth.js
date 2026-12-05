@@ -73,7 +73,7 @@ async function findDriverByLoginId(loginId) {
   const phone = normalizePhone(loginId);
   const email = normalizeEmail(loginId);
   const rows = await sb.get('delivery_drivers', {
-    select: 'id,full_name,phone,email,password_hash,created_at',
+    select: 'id,full_name,phone,email,password_hash,approved,created_at',
     or: `(phone.eq.${phone},email.eq.${email})`,
     limit: '2',
   });
@@ -94,6 +94,10 @@ function publicDriver(row) {
     plate: row.plate_number,
     plateNumber: row.plate_number,
     onDuty: row.on_duty,
+    // Staff approval: true once staff approve the driver in the Staff
+    // app; false while the account waits. May be undefined on rows
+    // read before the column existed — the client treats that as approved.
+    approved: row.approved,
   };
 }
 
