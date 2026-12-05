@@ -262,18 +262,25 @@ export default function App() {
   }, [orders, onDuty])
 
   // ---- on-duty GPS ----
-  // Save the driver's position every ~30s while On Duty (server sends
-  // order_id null for duty saves). Stop on going Offline.
+  // Save the driver's position every 10s while On Duty (server sends
+  // order_id null for duty saves), so the customer can watch the car
+  // travel to pickup and Admin can see the driver on the map. Stop on
+  // going Offline. The in-flight guard stops a slow GPS fix from
+  // stacking up calls at the 10s pace.
   useEffect(() => {
     if (!onDuty) return undefined
     let stopped = false
+    let inFlight = false
     const savePosition = () => {
+      if (inFlight) return
       if (!navigator.geolocation) {
         setGpsState('Location is not available on this device, so distance filters do not apply.')
         return
       }
+      inFlight = true
       navigator.geolocation.getCurrentPosition(
         (pos) => {
+          inFlight = false
           if (stopped) return
           const { latitude, longitude } = pos.coords
           setGps({ lat: latitude, lng: longitude })
@@ -283,6 +290,7 @@ export default function App() {
           })
         },
         () => {
+          inFlight = false
           if (stopped) return
           setGpsState('Location permission is off or no fix yet — distance filters do not apply. Turn location on for this app to filter jobs by distance.')
         },
@@ -290,7 +298,7 @@ export default function App() {
       )
     }
     savePosition()
-    const t = setInterval(savePosition, 30000)
+    const t = setInterval(savePosition, 10000)
     return () => {
       stopped = true
       clearInterval(t)
