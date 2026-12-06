@@ -2,7 +2,7 @@ import { useState } from 'react'
 import PasswordField from './PasswordField'
 import AddressField from './AddressField'
 import { getSupabaseSettings, saveSupabaseKey } from './api'
-import { SG_BANKS, VEHICLES } from './utils'
+import { SG_BANKS, VEHICLES, normalizeLoginId, loginIdError } from './utils'
 
 // ---------------------------------------------------------------------------
 // Shared bits
@@ -101,9 +101,14 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, not
       setError('Enter your phone number or email and your password.')
       return
     }
+    const idError = loginIdError(loginId)
+    if (idError) {
+      setError(idError)
+      return
+    }
     setBusy(true)
     try {
-      await onLogin(loginId.trim(), password)
+      await onLogin(normalizeLoginId(loginId), password)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -130,6 +135,10 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, not
               autoComplete="username"
               className={inputCls}
             />
+            <p className="mt-1 text-xs text-gray-600">
+              Use your 8-digit SG mobile number (with or without +65) or the email on your
+              account.
+            </p>
           </div>
           <PasswordField
             label="Password"
@@ -554,13 +563,18 @@ export function ForgotScreen({ onReset, onGoLogin }) {
       setError('Enter your phone number or email and a new password.')
       return
     }
+    const idError = loginIdError(loginId)
+    if (idError) {
+      setError(idError)
+      return
+    }
     if (newPassword.length < 6) {
       setError('New password must be at least 6 characters.')
       return
     }
     setBusy(true)
     try {
-      await onReset(loginId.trim(), newPassword)
+      await onReset(normalizeLoginId(loginId), newPassword)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -587,6 +601,10 @@ export function ForgotScreen({ onReset, onGoLogin }) {
               autoComplete="username"
               className={inputCls}
             />
+            <p className="mt-1 text-xs text-gray-600">
+              Use your 8-digit SG mobile number (with or without +65) or the email on your
+              account.
+            </p>
           </div>
           <PasswordField
             label="New password"

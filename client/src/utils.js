@@ -165,3 +165,34 @@ export function ageFromDob(dob) {
   if (m < 0 || (m === 0 && now.getDate() < d.getDate())) age -= 1
   return age
 }
+
+// ---------------------------------------------------------------------------
+// Login id: one field accepts an email address OR an SG phone number.
+// Phones may be typed with the +65 / 65 country code and spaces or dashes
+// ("6585499327", "+65 8549 9327") — those are stripped to the 8-digit
+// number the account was registered with. The server already looks an
+// account up by phone OR email; this just makes sure the phone arrives
+// in the form the server stores.
+// ---------------------------------------------------------------------------
+
+export function isEmailLoginId(value) {
+  return /^\S+@\S+\.\S+$/.test(String(value || '').trim())
+}
+
+export function normalizeLoginId(value) {
+  const raw = String(value || '').trim()
+  if (isEmailLoginId(raw)) return raw
+  let digits = raw.replace(/[\s-]/g, '')
+  if (digits.startsWith('+65')) digits = digits.slice(3)
+  else if (digits.startsWith('65') && digits.length > 8) digits = digits.slice(2)
+  return digits
+}
+
+// '' when the input is a usable login id, otherwise the error to show.
+export function loginIdError(value) {
+  const raw = String(value || '').trim()
+  if (!raw) return 'Enter your phone number or email.'
+  if (isEmailLoginId(raw)) return ''
+  if (/^[89]\d{7}$/.test(normalizeLoginId(raw))) return ''
+  return 'Enter a valid phone number (8 digits, starting with 8 or 9) or an email address.'
+}
