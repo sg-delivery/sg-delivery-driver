@@ -35,21 +35,35 @@ export const secondaryBtn =
 export const labelCls = 'block text-xs font-semibold text-gray-700 mb-1'
 
 // ---------------------------------------------------------------------------
-// Sign-in presentation: light sky-blue background (#87cefa); fixed
-// full-height panel while signed out — the page itself cannot scroll,
-// bounce or slide; only the form area inside scrolls, and only when a form
-// is taller than the screen. Regular sizes: the whole login form fits one
-// phone screen. No "SG DELIVERY" heading and no logo.
+// Sign-in presentation: vertical gradient (deep navy #071426 at the top
+// flowing into sky blue #87cefa at the bottom), a brand header ("SG DELIVERY"
+// in gold with a thin orange band above it), and the form wrapped in a white
+// rounded card with a soft shadow. Fixed full-height panel while signed out
+// — the page itself cannot scroll, bounce or slide; only the form area
+// inside scrolls, and only when a form is taller than the screen.
+// Regular sizes: the whole login form fits one phone screen.
 // ---------------------------------------------------------------------------
 
 function AuthShell({ children }) {
   return (
     <div
       className="h-[100dvh] overflow-hidden flex flex-col items-center"
-      style={{ backgroundColor: '#87cefa' }}
+      style={{ background: 'linear-gradient(180deg, #071426 0%, #0f2a4a 45%, #87cefa 100%)' }}
     >
-      <div className="w-full max-w-md flex-1 min-h-0 flex flex-col px-5 py-6 overflow-y-auto nice-scroll">
-        {children}
+      <div className="w-full h-1.5 shrink-0" style={{ backgroundColor: '#ff6b35' }} />
+      <div className="w-full max-w-md shrink-0 px-5 pt-5 pb-4 text-center">
+        <div
+          className="text-2xl font-extrabold tracking-wide"
+          style={{ color: '#e6b93d' }}
+        >
+          SG DELIVERY
+        </div>
+        <div className="text-sm text-white mt-1">Delivery driver app</div>
+      </div>
+      <div className="w-full max-w-md flex-1 min-h-0 flex flex-col px-5 pb-6 overflow-y-auto nice-scroll">
+        <div className="flex-1 flex flex-col rounded-2xl bg-white px-5 py-6 shadow-[0_10px_30px_rgba(0,0,0,0.35)]">
+          {children}
+        </div>
       </div>
     </div>
   )
