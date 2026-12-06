@@ -79,7 +79,7 @@ function AuthShell({ children }) {
 const PRIVACY_POLICY_URL =
   'https://muse.ai/s/sg-delivery-privacy-policy-sr6xxvxaxutxd0m/GZrYVdnH_l_nsmV48cMD_OvClg-mSRKuKB0J-SyrvAQ'
 
-export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, notice }) {
+export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
   const [loginId, setLoginId] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -192,13 +192,6 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, not
             Privacy Policy
           </a>
         </p>
-        <button
-          type="button"
-          onClick={onGoSettings}
-          className="mt-3 text-xs font-medium text-gray-600 underline"
-        >
-          Settings
-        </button>
       </div>
     </div>
   )
@@ -753,7 +746,7 @@ export function SetupScreen({ settings, onSaved, onGoLogin }) {
   )
 }
 
-// Settings view reachable from the sign-in page: Supabase status only
+// Settings view (no link from the sign-in page): Supabase status only
 // (the driver app has no payments gateway of its own).
 export function SettingsScreen({ settings, onBack }) {
   const [fresh, setFresh] = useState(settings)
