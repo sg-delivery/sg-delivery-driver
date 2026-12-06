@@ -35,12 +35,15 @@ export const secondaryBtn =
 export const labelCls = 'block text-xs font-semibold text-gray-700 mb-1'
 
 // ---------------------------------------------------------------------------
-// Sign-in presentation: vertical gradient (deep navy #071426 at the top
-// flowing into sky blue #87cefa at the bottom), a brand header ("SG DELIVERY"
-// in gold with a thin orange band above it), and the form wrapped in a white
-// rounded card with a soft shadow. Fixed full-height panel while signed out
-// — the page itself cannot scroll, bounce or slide; only the form area
-// inside scrolls, and only when a form is taller than the screen.
+// Sign-in presentation for the forgot-password and sign-up screens:
+// vertical gradient (deep navy #071426 at the top flowing into sky blue
+// #87cefa at the bottom), a brand header ("SG DELIVERY" in gold with a
+// thin orange band above it), and the form wrapped in a white rounded card
+// with a soft shadow. Fixed full-height panel while signed out — the page
+// itself cannot scroll, bounce or slide; only the form area inside scrolls,
+// and only when a form is taller than the screen.
+// The LOGIN screen no longer uses this shell — it has its own Lalamove-style
+// layout (illustration header, white page) defined in LoginScreen below.
 // Regular sizes: the whole login form fits one phone screen.
 // ---------------------------------------------------------------------------
 
@@ -69,38 +72,12 @@ function AuthShell({ children }) {
   )
 }
 
-// Simple delivery-driver illustration (inline SVG, no Lalamove branding).
-function DriverIllustration() {
-  return (
-    <svg viewBox="0 0 320 130" className="w-full max-w-[320px] mx-auto" aria-hidden="true">
-      <rect x="0" y="104" width="320" height="6" rx="3" fill="#5b8dbf" />
-      {/* scooter */}
-      <circle cx="72" cy="98" r="16" fill="#1f2937" />
-      <circle cx="72" cy="98" r="7" fill="#e5e7eb" />
-      <circle cx="238" cy="98" r="16" fill="#1f2937" />
-      <circle cx="238" cy="98" r="7" fill="#e5e7eb" />
-      <path d="M72 98 L118 98 L138 66 L196 66 L238 98" fill="none" stroke="#ea580c" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M196 66 L214 44" fill="none" stroke="#ea580c" strokeWidth="6" strokeLinecap="round" />
-      <rect x="108" y="90" width="66" height="10" rx="5" fill="#c2410c" />
-      {/* rider */}
-      <circle cx="196" cy="30" r="12" fill="#f97316" />
-      <path d="M184 44 L206 44 L214 66 L176 66 Z" fill="#1f2937" />
-      <path d="M178 50 L150 62" stroke="#1f2937" strokeWidth="7" strokeLinecap="round" />
-      <path d="M206 48 L226 58" stroke="#1f2937" strokeWidth="7" strokeLinecap="round" />
-      {/* delivery box */}
-      <rect x="238" y="52" width="46" height="34" rx="4" fill="#f97316" />
-      <rect x="238" y="52" width="46" height="10" rx="4" fill="#ea580c" />
-      <circle cx="261" cy="74" r="7" fill="#fff" />
-      <path d="M257 74 h8 M261 70 v8" stroke="#ea580c" strokeWidth="2.5" strokeLinecap="round" />
-      {/* speed lines */}
-      <path d="M30 60 h18 M22 74 h22 M36 88 h14" stroke="#ffffff" strokeWidth="4" strokeLinecap="round" />
-    </svg>
-  )
-}
-
 // ---------------------------------------------------------------------------
 // Login
 // ---------------------------------------------------------------------------
+
+const PRIVACY_POLICY_URL =
+  'https://muse.ai/s/sg-delivery-privacy-policy-sr6xxvxaxutxd0m/GZrYVdnH_l_nsmV48cMD_OvClg-mSRKuKB0J-SyrvAQ'
 
 export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, notice }) {
   const [loginId, setLoginId] = useState('')
@@ -130,11 +107,35 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, not
     }
   }
 
+  // Lalamove-style login: white page, big driver illustration header
+  // (original artwork in client/public/driver-login-art.png — portrait with
+  // empty white space at the bottom, so the header is a fixed-height
+  // container with object-fit cover, positioned on the middle band:
+  // skyline + van + scooter + driver, so no empty white area shows),
+  // orange Log in button, orange-outlined Sign up button, and a
+  // Terms & Conditions • Privacy Policy footer. Only the login screen
+  // changes — forgot-password and sign-up keep the navy-gradient AuthShell.
+  // Login logic, validation and all field text are unchanged.
   return (
-    <AuthShell>
-      <div className="flex-1 flex flex-col justify-center">
-        <DriverIllustration />
-        <h1 className="text-2xl font-bold text-gray-900 mb-1 mt-2">Driver</h1>
+    <div className="min-h-[100dvh] bg-white flex flex-col">
+      {/* Illustration header */}
+      <div className="relative w-full shrink-0 overflow-hidden" style={{ height: 340 }}>
+        <img
+          src="/driver-login-art.png"
+          alt="SG Delivery driver with van and scooter"
+          className="w-full h-full object-cover"
+          style={{ objectPosition: '50% 42%' }}
+        />
+        <div
+          className="absolute top-4 left-5 text-2xl font-extrabold tracking-wide"
+          style={{ color: '#ea580c', textShadow: '0 1px 3px rgba(255,255,255,0.9)' }}
+        >
+          SG DELIVERY
+        </div>
+      </div>
+
+      <div className="w-full max-w-md mx-auto flex-1 flex flex-col px-5 pt-5 pb-6">
+        <h1 className="text-2xl font-bold text-gray-900 mb-1">Driver</h1>
         <p className="text-sm text-gray-700 mb-6">Who is logging in? Sign in to start earning.</p>
         <form onSubmit={submit} className="space-y-4">
           <NoticeBox notice={notice} />
@@ -161,35 +162,45 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, onGoSettings, not
             placeholder="Password"
             autoComplete="current-password"
           />
+          <button
+            type="button"
+            onClick={onGoForgot}
+            className="text-sm font-medium text-brand-700 hover:text-brand-600"
+          >
+            Forgot password?
+          </button>
           <button type="submit" disabled={busy} className={primaryBtn}>
             {busy ? 'Logging in…' : 'Log in'}
           </button>
-          <div className="flex items-center justify-between pt-1">
-            <button
-              type="button"
-              onClick={onGoForgot}
-              className="text-sm font-medium text-brand-700 hover:text-brand-600"
-            >
-              Forgot password?
-            </button>
-            <button
-              type="button"
-              onClick={onGoSignup}
-              className="text-sm font-medium text-brand-700 hover:text-brand-600"
-            >
-              Sign up new driver
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onGoSignup}
+            className="w-full rounded-lg border-2 border-brand-600 bg-white py-3 text-base font-semibold text-brand-700 hover:bg-brand-50"
+          >
+            Sign up new driver
+          </button>
         </form>
+        <div className="flex-1" />
+        <p className="mt-6 text-center text-sm text-gray-500">
+          Terms &amp; Conditions •{' '}
+          <a
+            href={PRIVACY_POLICY_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-gray-500 underline"
+          >
+            Privacy Policy
+          </a>
+        </p>
+        <button
+          type="button"
+          onClick={onGoSettings}
+          className="mt-3 text-xs font-medium text-gray-600 underline"
+        >
+          Settings
+        </button>
       </div>
-      <button
-        type="button"
-        onClick={onGoSettings}
-        className="mt-4 text-xs font-medium text-gray-600 underline"
-      >
-        Settings
-      </button>
-    </AuthShell>
+    </div>
   )
 }
 
