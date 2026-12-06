@@ -1,4 +1,4 @@
-// All 39 API actions (SPEC §5). Every action is POST /api/<camelCaseName>
+// All 40 API actions (SPEC §5). Every action is POST /api/<camelCaseName>
 // with a JSON body, returning {ok:true, ...} or {ok:false, error:"..."}.
 // No getQuote / createOrder / HitPay action exists here: the driver never
 // quotes or creates an order and never takes a card payment (SPEC §0, §12).
@@ -1775,6 +1775,46 @@ async function getDriverSupportInbox(body) {
   return { cases };
 }
 
+// ============================ Driver feedback ============================
+
+// Structured feedback from the driver to the staff: an optional 1-5 star
+// rating, a required message, and an optional completed job. Stored in
+// delivery_feedback (RLS off) for the Staff app to read. The table does
+// not exist until supabase-schema-delivery-feedback.sql is run; the
+// insert fails plainly until then.
+async function submitDriverFeedback(body) {
+  const { driver } = await requireDriver(body);
+  const message = String(body.message || '').trim();
+  if (!message) err('Please write your feedback first.');
+  if (message.length > 2000) err('Feedback is limited to 2000 characters.');
+  let rating = null;
+  if (body.rating !== undefined && body.rating !== null && body.rating !== '') {
+    rating = Number(body.rating);
+    if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+      err('Please pick a rating from 1 to 5 stars.');
+    }
+  }
+  let orderUuid = null;
+  if (body.orderId !== undefined && body.orderId !== null && String(body.orderId).trim() !== '') {
+    // The job must be one the signed-in driver did. requireOwnOrder
+    // resolves the SG number or uuid and checks the driver phone; it
+    // does not require the job to be open, so completed jobs attach.
+    const { uuid } = await requireOwnOrder(driver, body.orderId);
+    orderUuid = uuid;
+  }
+  const inserted = await sb.post('delivery_feedback', {
+    from_type: 'driver',
+    from_id: driver.id,
+    from_name: driver.full_name || '',
+    from_phone: driver.phone || '',
+    order_id: orderUuid,
+    rating,
+    message: message.slice(0, 2000),
+  });
+  const row = inserted && inserted[0] ? inserted[0] : null;
+  return { feedbackId: row ? row.id : null };
+}
+
 // ============================ AI settings ============================
 
 async function getAiAdminReplies(body) {
@@ -1856,6 +1896,7 @@ const ACTIONS = {
   sendDriverAdminMessage,
   uploadDriverAdminPhoto,
   getDriverSupportInbox,
+  submitDriverFeedback,
   getAiAdminReplies,
   setAiAdminReplies,
   searchAddress,
