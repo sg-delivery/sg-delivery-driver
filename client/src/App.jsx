@@ -26,6 +26,7 @@ import {
   setDriverDuty,
 } from './api'
 import DriverChat from './DriverChat'
+import Feedback from './Feedback'
 import Pickup from './Pickup'
 import Record from './Record'
 import Wallet from './Wallet'
@@ -138,7 +139,7 @@ export default function App() {
   const [booted, setBooted] = useState(false)
   const [bootError, setBootError] = useState('')
   const [settings, setSettings] = useState(null)
-  const [view, setView] = useState('login') // setup|settings|login|signup|forgot|pickup|record|wallet|mission|admin|profile|jobtypes|help
+  const [view, setView] = useState('login') // setup|settings|login|signup|forgot|pickup|record|wallet|mission|admin|profile|jobtypes|help|feedback
   const [driver, setDriver] = useState(() => getStoredDriver())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [notice, setNotice] = useState('')
@@ -580,6 +581,7 @@ export default function App() {
     { key: 'wallet', label: 'Wallet' },
     { key: 'mission', label: 'Mission' },
     { key: 'admin', label: 'Admin' },
+    { key: 'feedback', label: 'Feedback' },
     { key: 'profile', label: 'Profile' },
     { key: 'jobtypes', label: 'My Job Types' },
     { key: 'headinghome', label: 'Heading home', panel: true },
@@ -701,6 +703,7 @@ export default function App() {
           <Wallet driver={driver} onDriverChanged={loadDriverData} />
         )}
         {view === 'mission' && <MissionScreen />}
+        {view === 'feedback' && <Feedback orders={orders} />}
         {view === 'profile' && (
           <Profile
             driver={driver}

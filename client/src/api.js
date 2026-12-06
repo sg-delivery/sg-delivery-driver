@@ -302,6 +302,8 @@ export const sendDriverAdminMessage = (token, body) =>
 export const uploadDriverAdminPhoto = (token, photoBase64, filename, caption) =>
   apiCall('uploadDriverAdminPhoto', { token, photoBase64, filename, caption })
 export const getDriverSupportInbox = (token) => apiCall('getDriverSupportInbox', { token })
+export const submitDriverFeedback = (token, rating, message, orderId) =>
+  apiCall('submitDriverFeedback', { token, rating, message, orderId })
 export const getAiAdminReplies = () => apiCall('getAiAdminReplies', {})
 export const setAiAdminReplies = (enabled) => apiCall('setAiAdminReplies', { enabled })
 
