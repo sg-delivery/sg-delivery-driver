@@ -53,7 +53,10 @@ export function filterAvailableJobs(orders, opts) {
   // measured (no GPS fix, no pickup coordinates) is still shown.
   if (gps?.lat != null) {
     list = list.filter((o) => {
-      const d = distanceKm(gps.lat, gps.lng, o.pickupLat, o.pickupLng)
+      const raw = distanceKm(gps.lat, gps.lng, o.pickupLat, o.pickupLng)
+      // Round to 0.1 km first: a pickup at exactly 5.0 km can measure
+      // 5.0000000001 in floating point and would wrongly be hidden.
+      const d = raw === null ? null : Math.round(raw * 10) / 10
       return d === null || (d >= 3 && d <= 5)
     })
   }
