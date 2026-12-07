@@ -850,17 +850,15 @@ function jobPassesPrefs(order, prefs, distancePick, gps) {
   // Total distance (route distance on the order).
   const totalLimit = prefsKmLimit(prefs, ['totalDistance', 'total_distance', 'totaldistance']);
   if (totalLimit !== null && order.distance_km != null && Number(order.distance_km) > totalLimit) return false;
-  // Distance to pick-up + Distance pick: need a real GPS fix. With no
-  // fix the server says so and does not filter.
-  const pickupLimit = prefsKmLimit(prefs, ['distanceToPickup', 'distance_to_pickup', 'distancetopickup'])
-    ?? (distancePick !== 'any' && distancePick !== '30+' ? parseFloat(distancePick) : null);
-  if (gps && pickupLimit !== null && order.pickup_lat != null && order.pickup_lng != null) {
+  // Platform rule (2026-12-07, Jayson): drivers only see jobs whose
+  // pickup is 3–5 km away. This REPLACES the driver's own distance
+  // to pick-up preference and the Distance sidebar pick — a driver
+  // cannot widen or narrow it. Needs a real GPS fix and pickup
+  // coordinates; with neither, the server says so and does not filter.
+  // (distancePick is kept in the signature for callers but ignored.)
+  if (gps && order.pickup_lat != null && order.pickup_lng != null) {
     const d = haversineKm(gps.lat, gps.lng, Number(order.pickup_lat), Number(order.pickup_lng));
-    if (d > pickupLimit) return false;
-  }
-  if (gps && distancePick === '30+' && order.pickup_lat != null && order.pickup_lng != null) {
-    const d = haversineKm(gps.lat, gps.lng, Number(order.pickup_lat), Number(order.pickup_lng));
-    if (d < 30) return false;
+    if (d < 3 || d > 5) return false;
   }
   return true;
 }
@@ -900,8 +898,9 @@ async function listOrders(body) {
     // Order Preferences + Distance filters apply genuinely to Available
     // jobs. Heading-home is NOT filtered here: the client filters from
     // listOrders + the saved destination (see saveHeadingHome).
-    if ((prefsKmLimit(prefs, ['distanceToPickup', 'distance_to_pickup', 'distancetopickup']) !== null
-      || distancePick !== 'any') && !gps) {
+    // The 3–5 km pickup rule always applies, so with no GPS fix the
+    // distance filter cannot run at all.
+    if (!gps) {
       distanceNotFiltered = true; // no GPS fix: do not filter by distance
     }
     available = onRows
