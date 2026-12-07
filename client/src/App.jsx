@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   acceptOrder,
-  acceptRide,
-  cancelRide,
   clearSession,
   getDriverDistance,
   getDriverJobTypes,
@@ -13,13 +11,11 @@ import {
   getSupabaseSettings,
   getToken,
   listOrders,
-  listRides,
   loginDriver,
   logoutDriver,
   normDriver,
   normJobTypes,
   normOrder,
-  normRide,
   registerDriver,
   resetDriverPassword,
   saveDriverDistance,
@@ -28,12 +24,10 @@ import {
   saveHeadingHome,
   saveSession,
   setDriverDuty,
-  updateRideStatus,
 } from './api'
 import DriverChat from './DriverChat'
 import Feedback from './Feedback'
 import Pickup from './Pickup'
-import Rides from './Rides'
 import Record from './Record'
 import Wallet from './Wallet'
 import Profile from './Profile'
@@ -145,7 +139,7 @@ export default function App() {
   const [booted, setBooted] = useState(false)
   const [bootError, setBootError] = useState('')
   const [settings, setSettings] = useState(null)
-  const [view, setView] = useState('login') // setup|settings|login|signup|forgot|pickup|rides|record|wallet|mission|admin|profile|jobtypes|help|feedback
+  const [view, setView] = useState('login') // setup|settings|login|signup|forgot|pickup|record|wallet|mission|admin|profile|jobtypes|help|feedback
   const [driver, setDriver] = useState(() => getStoredDriver())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [notice, setNotice] = useState('')
@@ -154,9 +148,6 @@ export default function App() {
 
   const [onDuty, setOnDuty] = useState(false)
   const [orders, setOrders] = useState([])
-  const [rides, setRides] = useState([])
-  const [myRides, setMyRides] = useState([])
-  const [activeRide, setActiveRide] = useState(null)
   const [enabledJobTypes, setEnabledJobTypes] = useState([])
   const [preferences, setPreferences] = useState(null)
   const [distancePick, setDistancePick] = useState('any')
@@ -167,10 +158,8 @@ export default function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [panel, setPanel] = useState(null) // preferences | distance | headinghome
   const [newJob, setNewJob] = useState(null) // {id, sgNumber} banner
-  const [newRide, setNewRide] = useState(null) // {id, rideNumber} banner
   const [acceptedBanner, setAcceptedBanner] = useState('')
   const [highlightJobId, setHighlightJobId] = useState(null)
-  const [highlightRideId, setHighlightRideId] = useState(null)
   // Voice announcements for new jobs — speaker ON by default; the driver
   // can switch it off in the ≡ side bar. Persisted on this phone only.
   const [voiceOn, setVoiceOn] = useState(() => {
@@ -184,8 +173,6 @@ export default function App() {
   const seenJobIdsRef = useRef(new Set())
   const baselineRef = useRef(new Set())
   const alertedRef = useRef(new Set())
-  const rideBaselineRef = useRef(new Set())
-  const rideAlertedRef = useRef(new Set())
   const onDutyRef = useRef(false)
   onDutyRef.current = onDuty
 
@@ -199,21 +186,6 @@ export default function App() {
       const list = raw.map(normOrder).filter(Boolean)
       setOrders(list)
       return list
-    } catch {
-      return null
-    }
-  }, [])
-
-  const refreshRides = useCallback(async () => {
-    if (!getToken()) return
-    try {
-      const d = await listRides(getToken())
-      const available = Array.isArray(d.rides) ? d.rides : []
-      const mine = Array.isArray(d.myRides) ? d.myRides : []
-      setRides(available.map(normRide).filter(Boolean))
-      setMyRides(mine.map(normRide).filter(Boolean))
-      setActiveRide(d.activeRide ? normRide(d.activeRide) : null)
-      return d
     } catch {
       return null
     }
@@ -251,8 +223,7 @@ export default function App() {
       setHeadingHome(h && (h.address || h.lat) ? { address: h.address || '', lat: h.lat ?? null, lng: h.lng ?? null } : null)
     } catch {}
     await refreshOrders()
-    await refreshRides()
-  }, [refreshOrders, refreshRides])
+  }, [refreshOrders])
 
   const refreshSettings = useCallback(async () => {
     const d = await getSupabaseSettings()
@@ -308,16 +279,14 @@ export default function App() {
     if (signedIn) loadDriverData()
   }, [signedIn, loadDriverData])
 
-  // Poll orders + rides while signed in (Pickup list, Rides list,
-  // Record, and new-job alerts).
+  // Poll orders while signed in (Pickup list, Record, and new-job alerts).
   useEffect(() => {
     if (!signedIn) return undefined
     const t = setInterval(() => {
       refreshOrders()
-      refreshRides()
     }, 20000)
     return () => clearInterval(t)
-  }, [signedIn, refreshOrders, refreshRides])
+  }, [signedIn, refreshOrders])
 
   // ---- new-job alerts ----
   // Baseline: jobs already waiting when going on duty never alert.
@@ -325,14 +294,10 @@ export default function App() {
   useEffect(() => {
     if (!onDuty) {
       alertedRef.current = new Set()
-      rideAlertedRef.current = new Set()
       return
     }
     baselineRef.current = new Set(
       orders.filter((o) => o.status === 'searching').map((o) => o.id),
-    )
-    rideBaselineRef.current = new Set(
-      rides.filter((r) => r.status === 'searching').map((r) => r.id),
     )
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onDuty])
@@ -359,30 +324,6 @@ export default function App() {
     }
   }, [orders, onDuty, voiceOn])
 
-  // ---- new-ride alerts ---- Same shape as new-job alerts: baseline is
-  // rides already waiting when going on duty; only rides that appear
-  // afterwards, while On Duty, alert — once each.
-  useEffect(() => {
-    if (!onDuty) return
-    const searching = rides.filter((r) => r.status === 'searching')
-    const fresh = searching.filter(
-      (r) => !rideBaselineRef.current.has(r.id) && !rideAlertedRef.current.has(r.id),
-    )
-    if (fresh.length > 0) {
-      fresh.forEach((r) => rideAlertedRef.current.add(r.id))
-      const first = fresh[0]
-      setNewRide({ id: first.id, rideNumber: first.rideNumber })
-      playNewJobChime()
-      if (voiceOn) {
-        const farePart =
-          first.pricing === 'metered' || first.fareCents == null
-            ? 'Metered fare.'
-            : `${spokenFare(first.fareCents)} dollars.`
-        speakNewJob(`New ride. Pickup ${shortPickupArea(first.pickupAddress)}, ${farePart}`)
-      }
-      if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200])
-    }
-  }, [rides, onDuty, voiceOn])
 
   // ---- on-duty GPS ----
   // Save the driver's position every 10s while On Duty (server sends
@@ -479,11 +420,7 @@ export default function App() {
     setSignedIn(false)
     setOnDuty(false)
     setOrders([])
-    setRides([])
-    setMyRides([])
-    setActiveRide(null)
     setNewJob(null)
-    setNewRide(null)
     setSidebarOpen(false)
     setView('login')
     setNotice(msg || 'You have signed out.')
@@ -523,7 +460,6 @@ export default function App() {
     setOnDuty(next)
     if (!next) {
       setNewJob(null)
-      setNewRide(null)
       stopSpeaking()
     }
   }
@@ -551,30 +487,6 @@ export default function App() {
     setView('record')
   }
 
-  const handleAcceptRide = async (ride) => {
-    try {
-      await acceptRide(getToken(), ride.id)
-    } catch (err) {
-      setNotice(err.message)
-      return
-    }
-    await refreshRides()
-    setAcceptedBanner(`Ride ${ride.rideNumber || `#${ride.id}`} accepted`)
-    setHighlightRideId(ride.id)
-    setNewRide(null)
-    setView('rides')
-  }
-
-  const handleRideStatus = async (rideId, stage, meterFareCents) => {
-    await updateRideStatus(getToken(), rideId, stage, meterFareCents)
-    await refreshRides()
-  }
-
-  const handleRideCancel = async (rideId, reason) => {
-    await cancelRide(getToken(), rideId, reason)
-    await refreshRides()
-  }
-
   const openAdminChat = (order) => {
     setChatOrderName(order?.sgNumber || '')
     setSidebarOpen(false)
@@ -584,8 +496,6 @@ export default function App() {
   const hasActiveJob = orders.some((o) =>
     ['accepted', 'arrived', 'picked_up'].includes(o.status),
   )
-
-  const hasActiveRide = Boolean(activeRide)
 
   // Staff approval: a missing flag (older saved session) counts as
   // approved, so existing drivers keep working.
@@ -668,7 +578,6 @@ export default function App() {
 
   const sidebarItems = [
     { key: 'pickup', label: 'Pickup' },
-    { key: 'rides', label: 'Rides' },
     { key: 'record', label: 'Record' },
     { key: 'wallet', label: 'Wallet' },
     { key: 'mission', label: 'Mission' },
@@ -750,37 +659,6 @@ export default function App() {
         </div>
       )}
 
-      {/* New-ride banner — on every tab while On Duty */}
-      {newRide && onDuty && (
-        <div className="sticky top-[52px] z-20 bg-brand-600 text-white">
-          <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
-            <span className="text-sm font-bold">
-              🔔 New ride! {newRide.rideNumber || ''}
-            </span>
-            <span className="flex gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setView('rides')
-                  setHighlightRideId(newRide.id)
-                  setNewRide(null)
-                }}
-                className="rounded-full bg-white text-brand-700 px-3 py-1 text-xs font-bold"
-              >
-                View ride
-              </button>
-              <button
-                type="button"
-                onClick={() => setNewRide(null)}
-                className="rounded-full bg-white/20 px-3 py-1 text-xs font-bold"
-              >
-                Dismiss
-              </button>
-            </span>
-          </div>
-        </div>
-      )}
-
       {notice && (
         <div className="px-4 pt-3 max-w-2xl mx-auto w-full">
           <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-800 flex justify-between gap-2">
@@ -806,29 +684,10 @@ export default function App() {
             isApproved={isApproved}
             isSuspended={isSuspended}
             suspendedReason={driver?.suspendedReason || ''}
-            hasActiveJob={hasActiveJob || hasActiveRide}
+            hasActiveJob={hasActiveJob}
             highlightJobId={highlightJobId}
             onAccept={handleAccept}
             onRefresh={refreshOrders}
-          />
-        )}
-        {view === 'rides' && (
-          <Rides
-            rides={rides}
-            myRides={myRides}
-            activeRide={activeRide}
-            gps={gps}
-            gpsState={gpsState}
-            onDuty={onDuty}
-            isApproved={isApproved}
-            isSuspended={isSuspended}
-            suspendedReason={driver?.suspendedReason || ''}
-            hasActiveJob={hasActiveJob}
-            highlightRideId={highlightRideId}
-            onAccept={handleAcceptRide}
-            onStatus={handleRideStatus}
-            onCancel={handleRideCancel}
-            onRefresh={refreshRides}
           />
         )}
         {view === 'record' && (
@@ -972,12 +831,11 @@ export default function App() {
         />
       )}
 
-      {/* Bottom bar — only Pickup, Rides, Record, Wallet, Admin */}
+      {/* Bottom bar — only Pickup, Record, Wallet, Admin */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-20">
-        <div className="max-w-2xl mx-auto grid grid-cols-5">
+        <div className="max-w-2xl mx-auto grid grid-cols-4">
           {[
             { key: 'pickup', label: 'Pickup' },
-            { key: 'rides', label: 'Rides' },
             { key: 'record', label: 'Record' },
             { key: 'wallet', label: 'Wallet' },
             { key: 'admin', label: 'Admin' },

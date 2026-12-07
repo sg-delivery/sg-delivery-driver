@@ -166,39 +166,6 @@ export function normDriver(d) {
   }
 }
 
-export function normRide(r) {
-  if (!r) return null
-  return {
-    raw: r,
-    id: r.id,
-    rideNumber: r.rideNumber ?? r.ride_number ?? r.rideId ?? '',
-    status: r.status || '',
-    pickupAddress: r.pickup_address ?? r.pickupAddress ?? '',
-    dropoffAddress: r.dropoff_address ?? r.dropoffAddress ?? '',
-    pickupLat: r.pickup_lat ?? r.pickupLat ?? null,
-    pickupLng: r.pickup_lng ?? r.pickupLng ?? null,
-    dropoffLat: r.dropoff_lat ?? r.dropoffLat ?? null,
-    dropoffLng: r.dropoff_lng ?? r.dropoffLng ?? null,
-    tier: r.tier ?? r.vehicle_tier ?? '',
-    tierLabel: r.tierLabel ?? r.tier_label ?? r.tier ?? '',
-    pricing: r.pricing || (r.fare_cents == null && r.fareCents == null ? 'metered' : 'fixed'),
-    fareCents: r.fare_cents ?? r.fareCents ?? null,
-    cardFeeCents: r.card_fee_cents ?? r.cardFeeCents ?? 0,
-    totalCents: r.total_cents ?? r.totalCents ?? null,
-    distanceKm: r.distance_km ?? r.distanceKm ?? null,
-    paymentMethod: r.payment_method ?? r.paymentMethod ?? '',
-    riderName: r.rider_name ?? r.riderName ?? '',
-    riderPhone: r.rider_phone ?? r.riderPhone ?? '',
-    driverName: r.driver_name ?? r.driverName ?? '',
-    driverPhone: r.driver_phone ?? r.driverPhone ?? '',
-    driverVehicle: r.driver_vehicle ?? r.driverVehicle ?? '',
-    driverPlate: r.driver_plate ?? r.driverPlate ?? '',
-    pickupDistanceKm: r.pickupDistanceKm ?? r.pickup_distance_km ?? null,
-    createdAt: r.created_at ?? r.createdAt ?? '',
-    cancelReason: r.cancel_reason ?? r.cancelReason ?? '',
-  }
-}
-
 export function normMessage(m) {
   if (!m) return null
   const rawSender = m.sender ?? m.sender_role ?? m.senderRole ?? ''
@@ -303,11 +270,6 @@ export const saveDriverBank = (token, bankName, bankAccountNumber, accountHolder
 export const listOrders = (token, limit = 100) => apiCall('listOrders', { token, limit })
 export const acceptOrder = (token, id) => apiCall('acceptOrder', { token, id })
 export const advanceOrder = (token, id, stage) => apiCall('advanceOrder', { token, id, stage })
-export const listRides = (token) => apiCall('listRides', { token })
-export const acceptRide = (token, id) => apiCall('acceptRide', { token, id })
-export const updateRideStatus = (token, id, stage, meterFareCents) =>
-  apiCall('updateRideStatus', { token, id, stage, meterFareCents })
-export const cancelRide = (token, id, reason) => apiCall('cancelRide', { token, id, reason })
 export const uploadPickupPhoto = (token, id, photoBase64) =>
   apiCall('uploadPickupPhoto', { token, id, photoBase64 })
 export const uploadDeliveryPhoto = (token, id, photoBase64) =>
