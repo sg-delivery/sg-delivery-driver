@@ -116,16 +116,7 @@ export function OrderPreferencesPanel({ prefs, onSave, onClose }) {
       </div>
       <div>
         <div className={labelCls}>Distance to pick-up</div>
-        <ChipGroup
-          value={local.pickupDistance}
-          onChange={(v) => set('pickupDistance', v)}
-          options={[
-            { value: 'any', label: 'Any' },
-            { value: '2', label: '2 km' },
-            { value: '5', label: '5 km' },
-            { value: '10', label: '10 km' },
-          ]}
-        />
+        <p className="text-sm text-gray-600">Pickups 3–5 km away — set by SG Delivery, not changeable here.</p>
       </div>
       <div>
         <div className={labelCls}>Total distance</div>
@@ -179,62 +170,26 @@ export function OrderPreferencesPanel({ prefs, onSave, onClose }) {
 }
 
 // ---------------------------------------------------------------------------
-// Distance sidebar (from the ≡ side bar). Saved per driver.
+// Distance sidebar (from the ≡ side bar). The pickup range is fixed by
+// SG Delivery (2026-12-07, Jayson): only jobs 3–5 km away are shown,
+// so this panel states the rule instead of offering a choice. The
+// distance prop and onSave are kept so the caller does not change.
 // ---------------------------------------------------------------------------
 
-const DISTANCE_OPTIONS = [
-  { value: 'any', label: 'Any distance' },
-  { value: '3', label: 'Within 3 km' },
-  { value: '5', label: 'Within 5 km' },
-  { value: '10', label: 'Within 10 km' },
-  { value: '30plus', label: '30 km and above' },
-]
-
 export function DistancePanel({ distance, gpsState, onSave, onClose }) {
-  const [value, setValue] = useState(distance || 'any')
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-
-  const apply = async (v) => {
-    setValue(v)
-    setError('')
-    setBusy(true)
-    try {
-      await onSave(v)
-    } catch (err) {
-      setError(err.message)
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <Panel title="Distance" onClose={onClose}>
-      <ErrorBox error={error} />
       <p className="text-sm text-gray-600">
-        Filter Available jobs by how far the pickup is from your current location.
+        SG Delivery only shows jobs whose pickup is 3–5 km away from your current location.
+        Jobs closer than 3 km or farther than 5 km are hidden.
       </p>
       {gpsState && (
         <div className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
           {gpsState}
         </div>
       )}
-      <div className="space-y-2">
-        {DISTANCE_OPTIONS.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            onClick={() => apply(opt.value)}
-            disabled={busy}
-            className={`w-full rounded-xl border px-4 py-3 text-left text-sm font-semibold ${
-              value === opt.value
-                ? 'border-brand-600 bg-orange-50 text-brand-700'
-                : 'border-gray-200 bg-white text-gray-700'
-            }`}
-          >
-            {opt.label}
-          </button>
-        ))}
+      <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm font-semibold text-gray-700">
+        Pickups 3–5 km away
       </div>
       <button type="button" onClick={onClose} className={secondaryBtn}>
         Done

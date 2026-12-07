@@ -3,10 +3,11 @@ import { distanceKm, fmtCents, googleMapsDirUrl, shortArea, vehicleLabel } from 
 
 // ---------------------------------------------------------------------------
 // Available-job filtering. Applied in this order:
-// ON job types → Order Preferences (service type, pickup time, distances,
-// location) → Distance pick → Heading home (drop-off within 5 km, nearest
-// first). A filter that cannot be evaluated (no GPS fix, no coordinates on
-// the order) does not hide the job — it is shown and the reason is noted.
+// ON job types → Order Preferences (service type, pickup time, total
+// distance, location) → Platform pickup rule: pickup 3–5 km away →
+// Heading home (drop-off within 5 km, nearest first). A filter that
+// cannot be evaluated (no GPS fix, no coordinates on the order) does
+// not hide the job — it is shown and the reason is noted.
 // ---------------------------------------------------------------------------
 
 export function filterAvailableJobs(orders, opts) {
@@ -45,12 +46,15 @@ export function filterAvailableJobs(orders, opts) {
     })
   }
 
-  // Order Preferences — distance to pick-up.
-  if (prefs.pickupDistance && prefs.pickupDistance !== 'any' && gps?.lat != null) {
-    const max = Number(prefs.pickupDistance)
+  // Platform rule (2026-12-07, Jayson): drivers only see jobs whose
+  // pickup is 3–5 km away. This replaces the driver's own distance
+  // to pick-up preference and the Distance sidebar pick — a driver
+  // cannot widen or narrow it. A job whose distance cannot be
+  // measured (no GPS fix, no pickup coordinates) is still shown.
+  if (gps?.lat != null) {
     list = list.filter((o) => {
       const d = distanceKm(gps.lat, gps.lng, o.pickupLat, o.pickupLng)
-      return d === null || d <= max
+      return d === null || (d >= 3 && d <= 5)
     })
   }
 
@@ -65,16 +69,6 @@ export function filterAvailableJobs(orders, opts) {
     list = list.filter((o) => !o.scheduledAt)
   } else if (prefs.locationMode === 'scheduled') {
     list = list.filter((o) => Boolean(o.scheduledAt))
-  }
-
-  // Distance sidebar pick.
-  if (distancePick && distancePick !== 'any' && gps?.lat != null) {
-    list = list.filter((o) => {
-      const d = distanceKm(gps.lat, gps.lng, o.pickupLat, o.pickupLng)
-      if (d === null) return true
-      if (distancePick === '30plus') return d >= 30
-      return d <= Number(distancePick)
-    })
   }
 
   // Heading home: drop-off within 5 km of the destination, nearest first.
