@@ -54,6 +54,14 @@ export default function DriverChat({ onLeave, onLockChange, orderName }) {
     load()
   }, [load])
 
+  // Poll so a reply that arrives in the background (the server now
+  // answers first and generates its reply after) shows up without
+  // leaving and reopening the chat.
+  useEffect(() => {
+    const t = setInterval(load, 10000)
+    return () => clearInterval(t)
+  }, [load])
+
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' })
   }, [messages])
@@ -128,7 +136,7 @@ export default function DriverChat({ onLeave, onLockChange, orderName }) {
       {locked && (
         <div className="shrink-0 bg-amber-50 border-b border-amber-200 px-4 py-2 flex items-center justify-between gap-3">
           <span className="text-xs text-amber-800">
-            Your message is sending — navigation is paused until the reply arrives.
+            Your message is sending — navigation is paused for a moment.
           </span>
           <button
             type="button"

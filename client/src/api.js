@@ -6,15 +6,23 @@
 const API_BASE = '/api'
 
 export async function apiCall(action, body = {}) {
+  // 30s cap: no request may spin forever — a stuck call surfaces as an
+  // error the user can retry instead of a frozen button (2026-12-07:
+  // driver chat sat on "Sending…" for minutes with no timeout anywhere).
+  const ctrl = new AbortController()
+  const timer = setTimeout(() => ctrl.abort(), 30000)
   let res
   try {
     res = await fetch(`${API_BASE}/${action}`, {
       method: 'POST',
+      signal: ctrl.signal,
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
     })
   } catch {
     throw new Error('Could not reach the server. Check your connection and try again.')
+  } finally {
+    clearTimeout(timer)
   }
   let data
   try {
