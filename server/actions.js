@@ -1672,13 +1672,16 @@ async function runDriverAdminAutoReply(conversationId, driver, text) {
       if (aiText) {
         reply = aiText;
         await sb.post('delivery_admin_messages', { conversation_id: convId, sender: 'assistant', body: reply });
+        console.log('[ai] auto-reply sent for conversation', convId);
         if (/admin will follow up/i.test(aiText)) needsAdmin = true;
       } else {
+        console.log('[ai] auto-reply empty for conversation', convId, '- flagged for admin');
         needsAdmin = true;
       }
     }
   } catch (e) {
     // LLM failure: flag for the admin, never invent a reply.
+    console.error('[ai] auto-reply failed for conversation', convId, '- flagged for admin:', e && e.message ? e.message : String(e));
     needsAdmin = true;
   }
   try {

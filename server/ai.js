@@ -82,24 +82,33 @@ async function getAiReply({ driver, orders, wallet, withdrawals, jobTypes, userM
   // 25s cap: a stalled LLM call must never hold a chat send hostage
   // (2026-12-07: a driver message sat on "Sending…" for minutes while
   // the reply call hung with no timeout at all).
-  const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
-    method: 'POST',
-    signal: AbortSignal.timeout(25000),
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${cfg.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: cfg.model,
-      messages: [
-        { role: 'system', content: system },
-        { role: 'user', content: userMessage },
-      ],
-      temperature: 0.2,
-      max_tokens: 300,
-    }),
-  });
+  let res;
+  try {
+    res = await fetch(`${cfg.baseUrl}/chat/completions`, {
+      method: 'POST',
+      signal: AbortSignal.timeout(25000),
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.apiKey}`,
+      },
+      body: JSON.stringify({
+        model: cfg.model,
+        messages: [
+          { role: 'system', content: system },
+          { role: 'user', content: userMessage },
+        ],
+        temperature: 0.2,
+        max_tokens: 300,
+      }),
+    });
+  } catch (e) {
+    // Log the failure (message only — never the key) so Render logs show
+    // why a reply never arrived; the caller flags the chat for the admin.
+    console.error('[ai] LLM request failed:', e && e.name ? `${e.name}: ${e.message || ''}` : String(e));
+    throw e;
+  }
   if (!res.ok) {
+    console.error('[ai] LLM request failed: HTTP', res.status);
     const err = new Error(`LLM request failed (${res.status})`);
     err.status = res.status;
     throw err;
