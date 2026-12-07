@@ -79,8 +79,12 @@ async function getAiReply({ driver, orders, wallet, withdrawals, jobTypes, userM
     'Recent jobs (newest first):',
     orderSummary(orders) || '(no jobs yet)',
   ].join('\n');
+  // 25s cap: a stalled LLM call must never hold a chat send hostage
+  // (2026-12-07: a driver message sat on "Sending…" for minutes while
+  // the reply call hung with no timeout at all).
   const res = await fetch(`${cfg.baseUrl}/chat/completions`, {
     method: 'POST',
+    signal: AbortSignal.timeout(25000),
     headers: {
       'Content-Type': 'application/json',
       Authorization: `Bearer ${cfg.apiKey}`,

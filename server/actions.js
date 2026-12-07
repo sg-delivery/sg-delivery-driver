@@ -1597,16 +1597,40 @@ async function sendDriverAdminMessage(body) {
   });
   await sb.patch('delivery_admin_conversations', { updated_at: new Date().toISOString() }, { id: `eq.${conv.id}` });
 
+  // The message is stored — return at once. The auto-reply runs in the
+  // background and lands in the chat, picked up by the client's polling
+  // (2026-12-07: blocking the send on the AI reply left the driver stuck
+  // on "Sending…" for minutes when the LLM call stalled).
+  runDriverAdminAutoReply(conv.id, driver, text).catch(() => {});
+  return { conversationId: conv.id, reply: null, needsAdmin: Boolean(conv.needs_admin) };
+}
+
+// Background auto-reply for a driver admin message. Same rules as the
+// old inline flow: fixed replies for profile-change / follow-up asks,
+// LLM reply otherwise; any LLM failure just flags the chat for the
+// admin and invents nothing. Re-reads the conversation first so an
+// admin who stepped in meanwhile still silences the auto-reply.
+async function runDriverAdminAutoReply(conversationId, driver, text) {
+  let conv = null;
+  try {
+    const rows = await sb.get('delivery_admin_conversations', {
+      select: 'id,needs_admin,admin_present',
+      id: `eq.${conversationId}`,
+      limit: '1',
+    });
+    conv = rows && rows[0] ? rows[0] : null;
+  } catch { conv = null; }
+  if (!conv || conv.admin_present || store.get('ai_admin_replies_enabled') === 'off') return;
+  const convId = conv.id;
   let reply = null;
   let needsAdmin = Boolean(conv.needs_admin);
-  // Auto-reply only when enabled and no admin has stepped into the chat.
-  if (!conv.admin_present && store.get('ai_admin_replies_enabled') !== 'off') {
+  try {
     if (ai.isProfileChange(text)) {
       // Profile-change asks get ONE fixed reply, are always flagged
       // needs_admin, and are filed as a pending profile-change request.
       reply = ai.PROFILE_CHANGE_REPLY;
       needsAdmin = true;
-      await sb.post('delivery_admin_messages', { conversation_id: conv.id, sender: 'assistant', body: reply });
+      await sb.post('delivery_admin_messages', { conversation_id: convId, sender: 'assistant', body: reply });
       await sb.post('delivery_profile_requests', {
         driver_id: driver.id,
         driver_name: driver.full_name,
@@ -1617,52 +1641,52 @@ async function sendDriverAdminMessage(body) {
     } else if (ai.needsAdminFlag(text)) {
       reply = ai.FOLLOW_UP_REPLY;
       needsAdmin = true;
-      await sb.post('delivery_admin_messages', { conversation_id: conv.id, sender: 'assistant', body: reply });
+      await sb.post('delivery_admin_messages', { conversation_id: convId, sender: 'assistant', body: reply });
     } else if (!ai.llmConfig().apiKey) {
       // No LLM key: auto-reply is off. Store, flag, invent nothing.
       needsAdmin = true;
     } else {
-      try {
-        const orders = await sb.get('delivery_orders', {
-          select: 'id,status,vehicle,delivery_speed,pickup_address,dropoff_address,fare_cents,price,driver_name,payment_method,customer_name,created_at',
-          driver_phone: `eq.${driver.phone}`,
-          order: 'created_at.desc',
-          limit: '15',
-        });
-        const rankMap = await orderIdRank();
-        const enriched = (orders || []).map((o) => ({ ...o, sgNumber: sgNumber(rankMap.get(o.id)) }));
-        const wallet = await computeWallet(driver);
-        const withdrawals = await sb.get('delivery_withdrawals', {
-          select: 'amount_cents,status,created_at',
-          driver_id: `eq.${driver.id}`,
-          order: 'created_at.desc',
-          limit: '5',
-        });
-        const aiText = await ai.getAiReply({
-          driver,
-          orders: enriched,
-          wallet,
-          withdrawals: withdrawals || [],
-          jobTypes: { unlocked: driver.job_types_unlocked || [], enabled: driver.job_types_enabled || [] },
-          userMessage: text,
-        });
-        if (aiText) {
-          reply = aiText;
-          await sb.post('delivery_admin_messages', { conversation_id: conv.id, sender: 'assistant', body: reply });
-          if (/admin will follow up/i.test(aiText)) needsAdmin = true;
-        } else {
-          needsAdmin = true;
-        }
-      } catch (e) {
-        // LLM failure: flag for the admin, never invent a reply.
+      const orders = await sb.get('delivery_orders', {
+        select: 'id,status,vehicle,delivery_speed,pickup_address,dropoff_address,fare_cents,price,driver_name,payment_method,customer_name,created_at',
+        driver_phone: `eq.${driver.phone}`,
+        order: 'created_at.desc',
+        limit: '15',
+      });
+      const rankMap = await orderIdRank();
+      const enriched = (orders || []).map((o) => ({ ...o, sgNumber: sgNumber(rankMap.get(o.id)) }));
+      const wallet = await computeWallet(driver);
+      const withdrawals = await sb.get('delivery_withdrawals', {
+        select: 'amount_cents,status,created_at',
+        driver_id: `eq.${driver.id}`,
+        order: 'created_at.desc',
+        limit: '5',
+      });
+      const aiText = await ai.getAiReply({
+        driver,
+        orders: enriched,
+        wallet,
+        withdrawals: withdrawals || [],
+        jobTypes: { unlocked: driver.job_types_unlocked || [], enabled: driver.job_types_enabled || [] },
+        userMessage: text,
+      });
+      if (aiText) {
+        reply = aiText;
+        await sb.post('delivery_admin_messages', { conversation_id: convId, sender: 'assistant', body: reply });
+        if (/admin will follow up/i.test(aiText)) needsAdmin = true;
+      } else {
         needsAdmin = true;
       }
     }
-    if (needsAdmin !== Boolean(conv.needs_admin)) {
-      await sb.patch('delivery_admin_conversations', { needs_admin: needsAdmin }, { id: `eq.${conv.id}` });
-    }
+  } catch (e) {
+    // LLM failure: flag for the admin, never invent a reply.
+    needsAdmin = true;
   }
-  return { conversationId: conv.id, reply, needsAdmin };
+  try {
+    if (needsAdmin !== Boolean(conv.needs_admin)) {
+      await sb.patch('delivery_admin_conversations', { needs_admin: needsAdmin }, { id: `eq.${convId}` });
+    }
+    await sb.patch('delivery_admin_conversations', { updated_at: new Date().toISOString() }, { id: `eq.${convId}` });
+  } catch { /* flagging is best-effort; the message itself is already stored */ }
 }
 
 // Real photo attach for the Message Admin chat: uploads the image to
