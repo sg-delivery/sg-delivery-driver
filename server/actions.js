@@ -8,6 +8,7 @@ const store = require('./store');
 const auth = require('./auth');
 const search = require('./search');
 const ai = require('./ai');
+const erp = require('./erp');
 
 function err(message, status = 400) {
   const e = new Error(message);
@@ -177,6 +178,13 @@ function shapeOrder(row, rank) {
     deliveryPhotoPath: row.delivery_photo_path,
     distanceKm: row.distance_km,
     estimatedTime: row.estimated_time,
+    // ERP pass-through (added by supabase-schema-delivery-erp.sql, which
+    // Jayson has not run yet): defaults [] / 0 until the columns exist,
+    // so older rows and a not-yet-migrated database keep displaying.
+    // ERP is added on top of the fare and goes 100% to the driver; it
+    // never enters the fare split.
+    erpCharges: Array.isArray(row.erp_charges) ? row.erp_charges : [],
+    erpTotalCents: row.erp_total_cents != null ? row.erp_total_cents : 0,
     scheduledAt: row.scheduled_at,
     pickupAt: row.pickup_at,
     acceptedAt: row.accepted_at,
@@ -1262,13 +1270,58 @@ async function getHeadingHome(body) {
 
 // ============================ Location and duty ============================
 
+// Append ERP charges to an order and keep erp_total_cents in sync.
+// Re-reads the order first so a charge detected from one GPS fix does
+// not overwrite a charge saved from the previous fix. Returns the new
+// charges, or [] when the ERP columns do not exist yet in Supabase
+// (schema file not run — tolerated, never an error) or nothing is new.
+// Any other write failure is logged and swallowed too: ERP storage
+// must never break the location save it rides on.
+async function appendErpCharges(orderId, newCharges) {
+  if (!newCharges || !newCharges.length) return [];
+  try {
+    const fresh = await getOrderByUuid(orderId);
+    const existing = Array.isArray(fresh.erp_charges) ? fresh.erp_charges : [];
+    const seen = new Set(existing.map((c) => c && c.gantry_id).filter(Boolean));
+    const toAdd = newCharges.filter((c) => c && c.gantry_id && !seen.has(c.gantry_id));
+    if (!toAdd.length) return [];
+    const merged = [...existing, ...toAdd];
+    const total = merged.reduce((sum, c) => sum + (Number(c.amount_cents) || 0), 0);
+    await sb.patch('delivery_orders', {
+      erp_charges: merged,
+      erp_total_cents: total,
+    }, { id: `eq.${orderId}` });
+    return toAdd;
+  } catch (e) {
+    if (erp.isMissingColumnError(e)) {
+      console.log('[erp] erp_charges columns not in Supabase yet — charge skipped (run supabase-schema-delivery-erp.sql after Jayson checks it).');
+      return [];
+    }
+    console.log(`[erp] could not save ERP charge for order ${orderId}: ${e.message}`);
+    return [];
+  }
+}
+
 async function saveDriverLocation(body) {
   const { driver } = await requireDriver(body);
   const lat = Number(body.lat);
   const lng = Number(body.lng);
   if (!Number.isFinite(lat) || !Number.isFinite(lng)) err('A valid latitude and longitude are required.');
-  if (!driver.on_duty) {
+  // The driver's active job (accepted / at pickup / picked up), if any.
+  // Location sharing stays on while a job is in progress even if the
+  // driver went off duty — the customer needs to see the car travel to
+  // pickup and then to drop-off, and ERP detection needs the fixes.
+  const active = await driverInProgressJob(driver.phone);
+  if (!driver.on_duty && !active) {
     err('You are off duty. Go online to share your location.');
+  }
+  // Previous fix first: ERP detection compares the segment between
+  // consecutive fixes, and the active order's current erp_charges are
+  // needed for dedupe.
+  const prevFix = await getLastDriverLocation(driver.id);
+  let activeOrder = null;
+  if (active) {
+    try { activeOrder = await getOrderByUuid(active.id); } catch (e) { activeOrder = null; }
   }
   const driverUuid = driverLocationUuid(driver.id);
   const now = new Date().toISOString();
@@ -1277,11 +1330,15 @@ async function saveDriverLocation(body) {
     driver_id: `eq.${driverUuid}`,
     limit: '1',
   });
+  // Stamp order_id on the location row while a job is active so the
+  // customer/admin read path can tie the position to the job; null for
+  // plain on-duty saves (as before).
+  const orderId = activeOrder ? activeOrder.id : null;
   if (existing && existing.length) {
     await sb.patch('delivery_driver_locations', {
       lat,
       lng,
-      order_id: null,
+      order_id: orderId,
       updated_at: now,
     }, { id: `eq.${existing[0].id}` });
   } else {
@@ -1289,11 +1346,88 @@ async function saveDriverLocation(body) {
       driver_id: driverUuid,
       lat,
       lng,
-      order_id: null,
+      order_id: orderId,
       updated_at: now,
     });
   }
-  return { saved: true, lat, lng };
+  // Automatic ERP detection: only while the active order is picked_up,
+  // only from the segment between the previous fix and this one.
+  let erpAdded = [];
+  if (activeOrder && prevFix) {
+    const detected = erp.detectErpCharges({
+      prevFix: { lat: Number(prevFix.lat), lng: Number(prevFix.lng) },
+      currFix: { lat, lng },
+      order: activeOrder,
+      at: new Date(now),
+    });
+    if (detected.length) {
+      erpAdded = await appendErpCharges(activeOrder.id, detected);
+    }
+  }
+  return { saved: true, lat, lng, erpAdded };
+}
+
+// Manual ERP fallback: the driver adds a charge by hand when automatic
+// detection missed a gantry (e.g. GPS was off at the crossing, or the
+// gantry has no published coordinates). Same pass-through money rule as
+// automatic charges; never a second card charge.
+async function addErpCharge(body) {
+  const { driver } = await requireDriver(body);
+  const { uuid, rank } = await resolveOrderId(body.id ?? body.orderId);
+  const order = await getOrderByUuid(uuid);
+  if (order.driver_phone !== driver.phone) {
+    err('That job is not assigned to you.');
+  }
+  if (order.status !== 'picked_up') {
+    err('ERP charges can only be added while the job is picked up — after pickup and before delivery.');
+  }
+  const amountCents = Number(body.amountCents);
+  if (!Number.isInteger(amountCents) || amountCents <= 0) {
+    err('Enter the ERP amount in cents as a whole number above 0 (for example 100 for S$1.00).');
+  }
+  let gantry = null;
+  if (body.gantryId) {
+    gantry = erp.findGantryById(body.gantryId);
+    if (!gantry) err('That gantry was not recognised. Pick one from the list.');
+    const existing = Array.isArray(order.erp_charges) ? order.erp_charges : [];
+    if (existing.some((c) => c && c.gantry_id === gantry.id)) {
+      err(`${gantry.name} has already been charged on this job — one charge per gantry per job.`);
+    }
+  }
+  const charge = {
+    gantry_id: gantry ? gantry.id : null,
+    gantry_name: gantry ? gantry.name : (String(body.gantryName || '').trim() || 'ERP gantry'),
+    rate_group: gantry ? gantry.group : null,
+    crossed_at: new Date().toISOString(),
+    amount_cents: amountCents,
+    source: 'manual',
+  };
+  try {
+    const added = await appendErpCharges(uuid, [charge]);
+    if (!added.length) {
+      // appendErpCharges returns [] when the columns do not exist yet.
+      err('ERP charges are not set up in the database yet — the ERP columns still need to be added. Tell the admin, or add the charge again once they are.');
+    }
+  } catch (e) {
+    if (erp.isMissingColumnError(e)) {
+      err('ERP charges are not set up in the database yet — the ERP columns still need to be added. Tell the admin, or add the charge again once they are.');
+    }
+    throw e;
+  }
+  const updated = await getOrderByUuid(uuid);
+  const rankMap = await orderIdRank();
+  return {
+    sgId: rank,
+    sgNumber: sgNumber(rank),
+    charge,
+    order: shapeOrder(updated, rankMap.get(uuid) || rank),
+  };
+}
+
+// Gantry picker list for the manual "Add ERP" control.
+async function listErpGantries(body) {
+  await requireDriver(body);
+  return { gantries: erp.getErpGantries() };
 }
 
 async function setDriverDuty(body) {
@@ -1915,6 +2049,8 @@ const ACTIONS = {
   saveHeadingHome,
   getHeadingHome,
   saveDriverLocation,
+  addErpCharge,
+  listErpGantries,
   setDriverDuty,
   getDriverWallet,
   requestWithdrawal,
