@@ -104,6 +104,9 @@ export function normOrder(o) {
     vehicle: o.vehicle ?? o.vehicle_type ?? o.vehicleType ?? '',
     speed: o.delivery_speed ?? o.speed ?? 'regular',
     fareCents: o.fare_cents ?? o.fareCents ?? 0,
+    // ERP pass-through: [] / 0 until the server's ERP columns exist.
+    erpCharges: Array.isArray(o.erp_charges ?? o.erpCharges) ? (o.erp_charges ?? o.erpCharges) : [],
+    erpTotalCents: o.erp_total_cents ?? o.erpTotalCents ?? 0,
     paymentMethod: o.payment_method ?? o.paymentMethod ?? '',
     paymentReference: o.payment_reference ?? o.paymentReference ?? '',
     driverName: o.driver_name ?? o.driverName ?? '',
@@ -296,6 +299,9 @@ export const getHeadingHome = (token) => apiCall('getHeadingHome', { token })
 export const saveDriverLocation = (token, lat, lng) =>
   apiCall('saveDriverLocation', { token, lat, lng })
 export const setDriverDuty = (token, onDuty) => apiCall('setDriverDuty', { token, onDuty })
+export const addErpCharge = (token, id, amountCents, gantryId) =>
+  apiCall('addErpCharge', { token, id, amountCents, gantryId })
+export const listErpGantries = (token) => apiCall('listErpGantries', { token })
 
 export const getDriverWallet = (token) => apiCall('getDriverWallet', { token })
 export const requestWithdrawal = (token, amountCents) =>

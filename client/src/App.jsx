@@ -154,6 +154,10 @@ export default function App() {
   const [headingHome, setHeadingHome] = useState(null)
   const [gps, setGps] = useState(null)
   const [gpsState, setGpsState] = useState('')
+  // True while the GPS loop is running (On Duty or a job in progress).
+  const [gpsSharing, setGpsSharing] = useState(false)
+  // Consecutive failed location saves; shown as a warning at 3+.
+  const [gpsFailures, setGpsFailures] = useState(0)
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [panel, setPanel] = useState(null) // preferences | distance | headinghome
@@ -325,49 +329,125 @@ export default function App() {
   }, [orders, onDuty, voiceOn])
 
 
-  // ---- on-duty GPS ----
-  // Save the driver's position every 10s while On Duty (server sends
-  // order_id null for duty saves), so the customer can watch the car
-  // travel to pickup and Admin can see the driver on the map. Stop on
-  // going Offline. The in-flight guard stops a slow GPS fix from
-  // stacking up calls at the 10s pace.
+  // A job in progress (accepted / arrived / picked_up). Defined here,
+  // above the GPS loop, because the loop runs for a job even off duty.
+  const hasActiveJob = orders.some((o) =>
+    ['accepted', 'arrived', 'picked_up'].includes(o.status),
+  )
+
+  // ---- GPS sharing ----
+  // Shares the driver's position while On Duty OR while a job is in
+  // progress. The old loop ran only while On Duty and the server
+  // refused off-duty saves, so a driver who tapped Navigate to Google
+  // Maps — which backgrounds this web app and freezes its timers —
+  // stopped streaming entirely and the customer saw nothing. Fixes:
+  //  - watchPosition instead of 10 s getCurrentPosition polling: the
+  //    OS delivers fixes as they arrive, including after the app
+  //    returns to the foreground.
+  //  - A fresh fix is saved the moment the tab becomes visible again,
+  //    so the map catches up after a Navigate trip instead of waiting
+  //    for the next fix.
+  //  - Screen wake lock while a job is active (re-acquired on becoming
+  //    visible), so the screen — and the timers — stay alive en route.
+  //  - Save failures are counted and shown after 3 in a row instead of
+  //    being swallowed; the driver can see sharing is broken.
+  //  - Remaining limit: a native Android foreground service would keep
+  //    GPS alive while the app is fully backgrounded. This web app
+  //    cannot do that, so a driver who leaves the app in the background
+  //    for a long stretch may still stop streaming.
   useEffect(() => {
-    if (!onDuty) return undefined
+    const sharing = onDuty || hasActiveJob
+    if (!sharing) {
+      setGpsSharing(false)
+      return undefined
+    }
+    if (!navigator.geolocation) {
+      setGpsState('Location is not available on this device, so distance filters do not apply.')
+      return undefined
+    }
     let stopped = false
     let inFlight = false
-    const savePosition = () => {
-      if (inFlight) return
-      if (!navigator.geolocation) {
-        setGpsState('Location is not available on this device, so distance filters do not apply.')
-        return
+    let failCount = 0
+    let wakeLock = null
+    setGpsSharing(true)
+    setGpsFailures(0)
+
+    const requestWakeLock = async () => {
+      // Only while a job is active: holding the screen on all day
+      // while merely On Duty would drain the battery for nothing.
+      if (!hasActiveJob || !('wakeLock' in navigator)) return
+      try {
+        wakeLock = await navigator.wakeLock.request('screen')
+      } catch {
+        wakeLock = null // unsupported or refused — sharing continues
       }
-      inFlight = true
-      navigator.geolocation.getCurrentPosition(
-        (pos) => {
-          inFlight = false
-          if (stopped) return
-          const { latitude, longitude } = pos.coords
-          setGps({ lat: latitude, lng: longitude })
-          setGpsState('')
-          saveDriverLocation(getToken(), latitude, longitude).catch(() => {
-            // Location saves are best-effort; the driver keeps working.
-          })
-        },
-        () => {
-          inFlight = false
-          if (stopped) return
-          setGpsState('Location permission is off or no fix yet — distance filters do not apply. Turn location on for this app to filter jobs by distance.')
-        },
-        { enableHighAccuracy: true, timeout: 10000 },
-      )
     }
-    savePosition()
-    const t = setInterval(savePosition, 10000)
+
+    const savePosition = (latitude, longitude) => {
+      if (stopped || inFlight) return
+      inFlight = true
+      setGps({ lat: latitude, lng: longitude })
+      saveDriverLocation(getToken(), latitude, longitude)
+        .then(() => {
+          inFlight = false
+          failCount = 0
+          setGpsFailures(0)
+          setGpsState('')
+        })
+        .catch((err) => {
+          inFlight = false
+          if (stopped) return
+          failCount += 1
+          setGpsFailures(failCount)
+          if (failCount >= 3) {
+            setGpsState(
+              `Location sharing is failing (${failCount} failed saves${err?.message ? `: ${err.message}` : ''}). The customer and admin may not see your live position — check your connection and location permission, then reopen the app.`,
+            )
+          }
+        })
+    }
+
+    const onFix = (pos) => {
+      if (stopped) return
+      savePosition(pos.coords.latitude, pos.coords.longitude)
+    }
+    const onFixError = () => {
+      if (stopped) return
+      setGpsState('Location permission is off or no fix yet — distance filters do not apply. Turn location on for this app to filter jobs by distance.')
+    }
+    const watchId = navigator.geolocation.watchPosition(onFix, onFixError, {
+      enableHighAccuracy: true,
+      timeout: 10000,
+      maximumAge: 5000,
+    })
+
+    // Coming back to the app (e.g. after Navigate in Google Maps):
+    // re-acquire the wake lock and save a fresh fix right away.
+    const onVisibility = () => {
+      if (document.visibilityState !== 'visible' || stopped) return
+      requestWakeLock()
+      if (navigator.geolocation) {
+        navigator.geolocation.getCurrentPosition(
+          (pos) => savePosition(pos.coords.latitude, pos.coords.longitude),
+          () => {},
+          { enableHighAccuracy: true, timeout: 10000 },
+        )
+      }
+    }
+    document.addEventListener('visibilitychange', onVisibility)
+    requestWakeLock()
+
     return () => {
       stopped = true
-      clearInterval(t)
+      navigator.geolocation.clearWatch(watchId)
+      document.removeEventListener('visibilitychange', onVisibility)
+      setGpsSharing(false)
+      if (wakeLock) {
+        wakeLock.release().catch(() => {})
+        wakeLock = null
+      }
     }
-  }, [onDuty])
+  }, [onDuty, hasActiveJob])
 
   // ---- auth handlers ----
 
@@ -492,10 +572,6 @@ export default function App() {
     setSidebarOpen(false)
     setView('admin')
   }
-
-  const hasActiveJob = orders.some((o) =>
-    ['accepted', 'arrived', 'picked_up'].includes(o.status),
-  )
 
   // Staff approval: a missing flag (older saved session) counts as
   // approved, so existing drivers keep working.
@@ -667,6 +743,24 @@ export default function App() {
               Dismiss
             </button>
           </div>
+        </div>
+      )}
+
+      {/* Live-location sharing indicator + failure warning. The customer
+          tracking view only works while this is green. */}
+      {signedIn && (
+        <div className="px-4 pt-2 max-w-2xl mx-auto w-full">
+          {gpsSharing && gpsFailures < 3 && (
+            <div className="rounded-lg bg-green-50 border border-green-200 px-3 py-1.5 text-xs text-green-700 font-semibold">
+              ● Sharing location{hasActiveJob ? ' — customer can track this job live' : ''}
+            </div>
+          )}
+          {gpsFailures >= 3 && (
+            <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700 font-semibold">
+              ⚠ Location sharing is failing — the customer and admin may not see your live
+              position. Check your connection and location permission, then reopen the app.
+            </div>
+          )}
         </div>
       )}
 

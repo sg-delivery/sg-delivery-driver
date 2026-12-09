@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import {
+  addErpCharge,
   advanceOrder,
   cancelDriverOrder,
   getToken,
+  listErpGantries,
   uploadDeliveryPhoto,
   uploadPickupPhoto,
 } from './api'
@@ -88,6 +90,184 @@ function PhotoAdvanceButton({
         {busyNow ? 'Uploading…' : photoDone ? advanceLabel : buttonLabel}
       </button>
       {error && <div className="text-sm text-red-600 mt-1">{error}</div>}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// ERP (Electronic Road Pricing) pass-through. The ERP is added on top of
+// the fare and goes 100% to the driver — it never enters the fare split.
+// Cash: the driver collects fare + ERP in cash on delivery. Card/wallet:
+// the fare was already paid, so the ERP is an extra amount due on
+// delivery, collected in cash. Never a second card charge.
+// ---------------------------------------------------------------------------
+
+function ErpSection({ order, onChanged }) {
+  const [showForm, setShowForm] = useState(false)
+  const [gantries, setGantries] = useState(null)
+  const [gantryId, setGantryId] = useState('')
+  const [amount, setAmount] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [saved, setSaved] = useState('')
+
+  const charges = Array.isArray(order.erpCharges) ? order.erpCharges : []
+  const erpTotal = Number(order.erpTotalCents) || 0
+  const fare = Number(order.fareCents) || 0
+  const isPickedUp = order.status === 'picked_up'
+  const payMethod = String(order.paymentMethod || '').toLowerCase()
+  const prepaid = payMethod === 'card' || payMethod === 'wallet'
+
+  // Show once picked up (charges can appear from then on) or whenever a
+  // charge already exists on the job.
+  if (!isPickedUp && erpTotal <= 0) return null
+
+  const openForm = async () => {
+    setShowForm((s) => !s)
+    setError('')
+    setSaved('')
+    if (!gantries) {
+      try {
+        const d = await listErpGantries(getToken())
+        setGantries(Array.isArray(d.gantries) ? d.gantries : [])
+      } catch (err) {
+        setGantries([])
+        setError(err.message)
+      }
+    }
+  }
+
+  const submit = async (e) => {
+    e.preventDefault()
+    const dollars = Number(amount)
+    if (!Number.isFinite(dollars) || dollars <= 0) {
+      setError('Enter the ERP amount in dollars, for example 1.00.')
+      return
+    }
+    setError('')
+    setSaved('')
+    setBusy(true)
+    try {
+      await addErpCharge(getToken(), order.id, Math.round(dollars * 100), gantryId || undefined)
+      setSaved('ERP charge added.')
+      setAmount('')
+      setGantryId('')
+      setShowForm(false)
+      onChanged()
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="mt-3 rounded-xl border border-amber-200 bg-amber-50 p-3">
+      <div className="text-xs font-bold text-amber-800">ERP — Electronic Road Pricing</div>
+      <div className="mt-2 text-sm space-y-1">
+        <div className="flex justify-between">
+          <span className="text-gray-500">Fare</span>
+          <span className="font-semibold">{fmtCents(fare)}</span>
+        </div>
+        <div className="flex justify-between">
+          <span className="text-gray-500">ERP (goes to you in full)</span>
+          <span className="font-semibold">{fmtCents(erpTotal)}</span>
+        </div>
+        <div className="flex justify-between border-t border-amber-200 pt-1">
+          <span className="text-gray-500">Total due on delivery</span>
+          <span className="font-bold">{fmtCents(fare + erpTotal)}</span>
+        </div>
+      </div>
+      {charges.length > 0 && (
+        <ul className="mt-2 space-y-1 text-xs text-gray-700">
+          {charges.map((c, i) => (
+            <li key={c.gantry_id || i} className="flex justify-between gap-2">
+              <span>
+                {c.gantry_name || 'ERP gantry'}
+                {c.crossed_at ? ` · ${formatDateTime(c.crossed_at)}` : ''}
+                {c.source === 'manual' ? ' · added by you' : ''}
+              </span>
+              <span className="font-semibold shrink-0">{fmtCents(c.amount_cents)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {charges.length === 0 && (
+        <p className="mt-2 text-xs text-gray-600">
+          No ERP gantry crossed yet on this job. Charges are detected automatically from your
+          location while the job is picked up.
+        </p>
+      )}
+      {erpTotal > 0 && (
+        <p className="mt-2 text-xs text-gray-700">
+          {prepaid
+            ? `Fare already paid by ${payMethod}. Collect ${fmtCents(erpTotal)} extra in cash on delivery for the ERP.`
+            : `Collect ${fmtCents(fare + erpTotal)} in cash on delivery (fare ${fmtCents(fare)} + ERP ${fmtCents(erpTotal)}).`}
+        </p>
+      )}
+      {isPickedUp && (
+        <div className="mt-2">
+          <button
+            type="button"
+            onClick={openForm}
+            className="text-sm font-semibold text-brand-700 underline"
+          >
+            {showForm ? 'Hide Add ERP' : 'Add ERP'}
+          </button>
+          {showForm && (
+            <form onSubmit={submit} className="mt-2 space-y-2">
+              <p className="text-xs text-gray-600">
+                Use this if a gantry was missed — for example your location was off when you
+                passed it. One charge per gantry per job.
+              </p>
+              <div>
+                <label className="text-xs font-semibold text-gray-600" htmlFor={`erp-gantry-${order.id}`}>
+                  Gantry (optional)
+                </label>
+                <select
+                  id={`erp-gantry-${order.id}`}
+                  value={gantryId}
+                  onChange={(e) => setGantryId(e.target.value)}
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm bg-white"
+                >
+                  <option value="">No gantry — amount only</option>
+                  {(gantries || []).map((g) => (
+                    <option key={g.id} value={g.id}>
+                      {g.gantry_number ? `#${g.gantry_number} — ` : ''}{g.name}
+                      {g.has_coordinates === false ? ' (position unknown)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="text-xs font-semibold text-gray-600" htmlFor={`erp-amount-${order.id}`}>
+                  Amount (S$)
+                </label>
+                <input
+                  id={`erp-amount-${order.id}`}
+                  type="number"
+                  inputMode="decimal"
+                  min="0.01"
+                  step="0.01"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="1.00"
+                  className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                />
+              </div>
+              {error && <div className="text-sm text-red-600">{error}</div>}
+              {saved && <div className="text-sm text-green-700">{saved}</div>}
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-lg bg-amber-600 py-2.5 text-sm font-semibold text-white disabled:opacity-50"
+              >
+                {busy ? 'Adding…' : 'Add ERP charge'}
+              </button>
+            </form>
+          )}
+        </div>
+      )}
     </div>
   )
 }
@@ -190,6 +370,8 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
           <span className="font-semibold capitalize">{order.speed || 'Regular'}</span>
         </div>
       </div>
+
+      <ErpSection order={order} onChanged={onChanged} />
 
       {/* Pickup / drop-off rows — each tappable to open Google Maps directions */}
       <div className="mt-3 space-y-2">
@@ -439,6 +621,8 @@ function PastOrderCard({ order }) {
       <div className="text-xs text-gray-500 mt-1">
         {vehicleLabel(order.vehicle)} · {order.paymentMethod || '—'}
         {order.createdAt ? ` · ${formatDateTime(order.createdAt)}` : ''}
+        {Number(order.erpTotalCents) > 0 &&
+          ` · ERP ${fmtCents(order.erpTotalCents)} (total ${fmtCents((Number(order.fareCents) || 0) + Number(order.erpTotalCents))})`}
       </div>
       {order.status === 'cancelled' && order.cancelReason && (
         <div className="text-xs text-red-600 mt-1">
