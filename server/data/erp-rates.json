@@ -1,0 +1,1173 @@
+{
+  "meta": {
+    "dataset": "Singapore ERP rates (passenger cars / taxis / light goods vehicles)",
+    "source": "Land Transport Authority (LTA) — 'BASE ERP RATE TABLE - FOR PASSENGER CARS, TAXIS AND LIGHT GOODS VEHICLES (With Effect From 23 Nov 2026)', LTA DataMall static dataset 'ERP Rates'",
+    "source_url": "https://datamall.lta.gov.sg/content/datamall/en/static-data.html",
+    "source_file": "ERP Rates.zip / 1PCU_ERP_Rates_Report.pdf (Nov 2026)",
+    "cross_check": "carma.sg/tools/erp (checked against LTA DataMall + LTA OneMotoring, 9 Dec 2026) — every band in this file was verified against both the LTA PDF and carma.sg; they agree exactly.",
+    "effective_date": "2026-11-23",
+    "fetched": "2026-12-09",
+    "currency": "SGD",
+    "unit": "cents",
+    "rate_basis": "car_cents is the charge for a passenger car / taxi / light goods vehicle. Other vehicle types multiply by vehicle_multipliers.",
+    "band_note": "Bands are merged from the LTA table's 5-minute periods: adjacent periods at the same rate are combined into one band. A band [start, end) applies from and including start until but excluding end (LTA's own definition). No charge outside the listed bands.",
+    "charging_group_count": 15,
+    "non_charging_group_count": 20,
+    "total_group_count": 35,
+    "total_gantry_count": 78
+  },
+  "vehicle_multipliers": {
+    "motorcycle": 0.5,
+    "car_taxi_light_goods": 1.0,
+    "heavy_goods_small_bus": 1.5,
+    "very_heavy_goods_big_bus": 2.0
+  },
+  "charging_rules": {
+    "weekdays": "Charge per the group's weekday bands.",
+    "saturday": "No gantry charges on Saturdays in this table (all saturday bands are empty).",
+    "sunday": "No charge on Sundays.",
+    "public_holiday": "No charge on Singapore public holidays (see public_holidays, gazetted dates plus observed Mondays in lieu).",
+    "review": "LTA reviews ERP rates every quarter and in the June and December school holidays."
+  },
+  "groups": {
+    "orchard": {
+      "name": "Orchard (9 gantries)",
+      "gantries": [
+        4,
+        12,
+        13,
+        14,
+        15,
+        21,
+        22,
+        26,
+        27
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "11:00",
+          "end": "11:05",
+          "car_cents": 50
+        },
+        {
+          "start": "11:05",
+          "end": "18:55",
+          "car_cents": 100
+        },
+        {
+          "start": "18:55",
+          "end": "19:00",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "ymca-fort-canning": {
+      "name": "YMCA Gantry and Fort Canning Tunnel Gantry",
+      "gantries": [
+        47,
+        49
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "11:00",
+          "end": "11:05",
+          "car_cents": 50
+        },
+        {
+          "start": "11:05",
+          "end": "18:55",
+          "car_cents": 100
+        },
+        {
+          "start": "18:55",
+          "end": "19:00",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "aye-portsdown-alexandra": {
+      "name": "AYE between Portsdown Road and Alexandra Road",
+      "gantries": [
+        36
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "08:00",
+          "end": "08:05",
+          "car_cents": 50
+        },
+        {
+          "start": "08:05",
+          "end": "08:30",
+          "car_cents": 100
+        },
+        {
+          "start": "08:30",
+          "end": "08:35",
+          "car_cents": 150
+        },
+        {
+          "start": "08:35",
+          "end": "08:55",
+          "car_cents": 200
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 100
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "aye-citybound-jurong": {
+      "name": "Citybound AYE after Jurong Town Hall, Clementi Avenue 6 into AYE, Clementi Avenue 2 into AYE",
+      "gantries": [
+        52,
+        53,
+        74
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "07:00",
+          "end": "07:05",
+          "car_cents": 50
+        },
+        {
+          "start": "07:05",
+          "end": "07:30",
+          "car_cents": 100
+        },
+        {
+          "start": "07:30",
+          "end": "07:35",
+          "car_cents": 250
+        },
+        {
+          "start": "07:35",
+          "end": "07:55",
+          "car_cents": 400
+        },
+        {
+          "start": "07:55",
+          "end": "08:00",
+          "car_cents": 300
+        },
+        {
+          "start": "08:00",
+          "end": "08:30",
+          "car_cents": 200
+        },
+        {
+          "start": "08:30",
+          "end": "08:35",
+          "car_cents": 250
+        },
+        {
+          "start": "08:35",
+          "end": "08:55",
+          "car_cents": 300
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 250
+        },
+        {
+          "start": "09:00",
+          "end": "09:25",
+          "car_cents": 200
+        },
+        {
+          "start": "09:25",
+          "end": "09:30",
+          "car_cents": 150
+        },
+        {
+          "start": "09:30",
+          "end": "09:55",
+          "car_cents": 100
+        },
+        {
+          "start": "09:55",
+          "end": "10:00",
+          "car_cents": 50
+        },
+        {
+          "start": "17:30",
+          "end": "17:35",
+          "car_cents": 150
+        },
+        {
+          "start": "17:35",
+          "end": "17:55",
+          "car_cents": 300
+        },
+        {
+          "start": "17:55",
+          "end": "18:00",
+          "car_cents": 200
+        },
+        {
+          "start": "18:00",
+          "end": "18:25",
+          "car_cents": 100
+        },
+        {
+          "start": "18:25",
+          "end": "18:30",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "aye-tuas-buona-vista": {
+      "name": "Tuasbound AYE after North Buona Vista",
+      "gantries": [
+        41
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "17:00",
+          "end": "17:05",
+          "car_cents": 50
+        },
+        {
+          "start": "17:05",
+          "end": "17:30",
+          "car_cents": 100
+        },
+        {
+          "start": "17:30",
+          "end": "17:35",
+          "car_cents": 200
+        },
+        {
+          "start": "17:35",
+          "end": "17:55",
+          "car_cents": 300
+        },
+        {
+          "start": "17:55",
+          "end": "18:00",
+          "car_cents": 250
+        },
+        {
+          "start": "18:00",
+          "end": "18:30",
+          "car_cents": 200
+        },
+        {
+          "start": "18:30",
+          "end": "18:35",
+          "car_cents": 250
+        },
+        {
+          "start": "18:35",
+          "end": "18:55",
+          "car_cents": 300
+        },
+        {
+          "start": "18:55",
+          "end": "19:00",
+          "car_cents": 200
+        },
+        {
+          "start": "19:00",
+          "end": "19:25",
+          "car_cents": 100
+        },
+        {
+          "start": "19:25",
+          "end": "19:30",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "cte-after-braddell": {
+      "name": "CTE after Braddell Road, Serangoon Road, and Balestier slip road",
+      "gantries": [
+        31,
+        33,
+        34
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "07:30",
+          "end": "07:35",
+          "car_cents": 50
+        },
+        {
+          "start": "07:35",
+          "end": "08:00",
+          "car_cents": 100
+        },
+        {
+          "start": "08:00",
+          "end": "08:05",
+          "car_cents": 200
+        },
+        {
+          "start": "08:05",
+          "end": "08:30",
+          "car_cents": 300
+        },
+        {
+          "start": "08:30",
+          "end": "08:35",
+          "car_cents": 350
+        },
+        {
+          "start": "08:35",
+          "end": "08:55",
+          "car_cents": 400
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 350
+        },
+        {
+          "start": "09:00",
+          "end": "09:25",
+          "car_cents": 300
+        },
+        {
+          "start": "09:25",
+          "end": "09:30",
+          "car_cents": 250
+        },
+        {
+          "start": "09:30",
+          "end": "09:55",
+          "car_cents": 200
+        },
+        {
+          "start": "09:55",
+          "end": "10:00",
+          "car_cents": 100
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "cte-slip-to-pie": {
+      "name": "CTE slip road to PIE (Changi) / Serangoon Road",
+      "gantries": [
+        68
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "07:30",
+          "end": "07:35",
+          "car_cents": 50
+        },
+        {
+          "start": "07:35",
+          "end": "08:00",
+          "car_cents": 100
+        },
+        {
+          "start": "08:00",
+          "end": "08:05",
+          "car_cents": 200
+        },
+        {
+          "start": "08:05",
+          "end": "08:30",
+          "car_cents": 300
+        },
+        {
+          "start": "08:30",
+          "end": "08:35",
+          "car_cents": 400
+        },
+        {
+          "start": "08:35",
+          "end": "08:55",
+          "car_cents": 500
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 450
+        },
+        {
+          "start": "09:00",
+          "end": "09:25",
+          "car_cents": 400
+        },
+        {
+          "start": "09:25",
+          "end": "09:30",
+          "car_cents": 350
+        },
+        {
+          "start": "09:30",
+          "end": "09:55",
+          "car_cents": 300
+        },
+        {
+          "start": "09:55",
+          "end": "10:00",
+          "car_cents": 150
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "cte-amk-braddell": {
+      "name": "CTE between Ang Mo Kio Ave 1 and Braddell Road",
+      "gantries": [
+        35
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "07:00",
+          "end": "07:05",
+          "car_cents": 50
+        },
+        {
+          "start": "07:05",
+          "end": "08:00",
+          "car_cents": 100
+        },
+        {
+          "start": "08:00",
+          "end": "08:05",
+          "car_cents": 200
+        },
+        {
+          "start": "08:05",
+          "end": "09:25",
+          "car_cents": 300
+        },
+        {
+          "start": "09:25",
+          "end": "09:30",
+          "car_cents": 200
+        },
+        {
+          "start": "09:30",
+          "end": "09:55",
+          "car_cents": 100
+        },
+        {
+          "start": "09:55",
+          "end": "10:00",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "cte-northbound-pie-braddell": {
+      "name": "CTE northbound between PIE and Braddell Road, PIE to CTE northbound before Braddell Road",
+      "gantries": [
+        46,
+        67
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "17:30",
+          "end": "17:35",
+          "car_cents": 200
+        },
+        {
+          "start": "17:35",
+          "end": "17:55",
+          "car_cents": 400
+        },
+        {
+          "start": "17:55",
+          "end": "18:00",
+          "car_cents": 350
+        },
+        {
+          "start": "18:00",
+          "end": "18:55",
+          "car_cents": 300
+        },
+        {
+          "start": "18:55",
+          "end": "19:00",
+          "car_cents": 250
+        },
+        {
+          "start": "19:00",
+          "end": "19:25",
+          "car_cents": 200
+        },
+        {
+          "start": "19:25",
+          "end": "19:30",
+          "car_cents": 100
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "cte-northbound-jalan-bahagia": {
+      "name": "CTE northbound between Jalan Bahagia and PIE",
+      "gantries": [
+        51
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "17:30",
+          "end": "17:35",
+          "car_cents": 50
+        },
+        {
+          "start": "17:35",
+          "end": "17:55",
+          "car_cents": 100
+        },
+        {
+          "start": "17:55",
+          "end": "18:00",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "kpe-defu": {
+      "name": "KPE southbound after Defu Flyover",
+      "gantries": [
+        50
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "07:30",
+          "end": "07:35",
+          "car_cents": 150
+        },
+        {
+          "start": "07:35",
+          "end": "08:00",
+          "car_cents": 300
+        },
+        {
+          "start": "08:00",
+          "end": "08:05",
+          "car_cents": 350
+        },
+        {
+          "start": "08:05",
+          "end": "08:30",
+          "car_cents": 400
+        },
+        {
+          "start": "08:30",
+          "end": "08:35",
+          "car_cents": 450
+        },
+        {
+          "start": "08:35",
+          "end": "08:55",
+          "car_cents": 500
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 300
+        },
+        {
+          "start": "09:00",
+          "end": "09:25",
+          "car_cents": 100
+        },
+        {
+          "start": "09:25",
+          "end": "09:30",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "pie-kallang-bahru": {
+      "name": "PIE after Kallang Bahru exit, PIE slip road into Bendemeer Rd",
+      "gantries": [
+        32,
+        45
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "07:30",
+          "end": "07:35",
+          "car_cents": 50
+        },
+        {
+          "start": "07:35",
+          "end": "08:00",
+          "car_cents": 100
+        },
+        {
+          "start": "08:00",
+          "end": "08:05",
+          "car_cents": 150
+        },
+        {
+          "start": "08:05",
+          "end": "08:30",
+          "car_cents": 200
+        },
+        {
+          "start": "08:30",
+          "end": "08:35",
+          "car_cents": 300
+        },
+        {
+          "start": "08:35",
+          "end": "08:55",
+          "car_cents": 400
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 300
+        },
+        {
+          "start": "09:00",
+          "end": "09:25",
+          "car_cents": 200
+        },
+        {
+          "start": "09:25",
+          "end": "09:30",
+          "car_cents": 150
+        },
+        {
+          "start": "09:30",
+          "end": "09:55",
+          "car_cents": 100
+        },
+        {
+          "start": "09:55",
+          "end": "10:00",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "pie-adam": {
+      "name": "PIE eastbound after Adam Road and Mount Pleasant slip road into the eastbound PIE",
+      "gantries": [
+        37,
+        38
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "07:30",
+          "end": "07:35",
+          "car_cents": 100
+        },
+        {
+          "start": "07:35",
+          "end": "07:55",
+          "car_cents": 200
+        },
+        {
+          "start": "07:55",
+          "end": "08:00",
+          "car_cents": 150
+        },
+        {
+          "start": "08:00",
+          "end": "08:55",
+          "car_cents": 100
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "pie-slip-to-cte": {
+      "name": "PIE slip road into CTE",
+      "gantries": [
+        42
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "07:30",
+          "end": "07:35",
+          "car_cents": 50
+        },
+        {
+          "start": "07:35",
+          "end": "08:00",
+          "car_cents": 100
+        },
+        {
+          "start": "08:00",
+          "end": "08:05",
+          "car_cents": 200
+        },
+        {
+          "start": "08:05",
+          "end": "08:30",
+          "car_cents": 300
+        },
+        {
+          "start": "08:30",
+          "end": "08:35",
+          "car_cents": 350
+        },
+        {
+          "start": "08:35",
+          "end": "08:55",
+          "car_cents": 400
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 350
+        },
+        {
+          "start": "09:00",
+          "end": "09:25",
+          "car_cents": 300
+        },
+        {
+          "start": "09:25",
+          "end": "09:30",
+          "car_cents": 250
+        },
+        {
+          "start": "09:30",
+          "end": "09:55",
+          "car_cents": 200
+        },
+        {
+          "start": "09:55",
+          "end": "10:00",
+          "car_cents": 100
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    },
+    "pie-eunos": {
+      "name": "PIE westbound before Eunos Link",
+      "gantries": [
+        65
+      ],
+      "charging": true,
+      "weekday": [
+        {
+          "start": "08:00",
+          "end": "08:05",
+          "car_cents": 50
+        },
+        {
+          "start": "08:05",
+          "end": "08:30",
+          "car_cents": 100
+        },
+        {
+          "start": "08:30",
+          "end": "08:35",
+          "car_cents": 150
+        },
+        {
+          "start": "08:35",
+          "end": "08:55",
+          "car_cents": 200
+        },
+        {
+          "start": "08:55",
+          "end": "09:00",
+          "car_cents": 150
+        },
+        {
+          "start": "09:00",
+          "end": "09:25",
+          "car_cents": 100
+        },
+        {
+          "start": "09:25",
+          "end": "09:30",
+          "car_cents": 50
+        }
+      ],
+      "saturday": [],
+      "sunday": []
+    }
+  },
+  "non_charging_groups": [
+    {
+      "id": "bugis-marina",
+      "name": "Bugis-Marina Centre (9 gantries)",
+      "gantries": [
+        1,
+        2,
+        9,
+        10,
+        11,
+        16,
+        17,
+        18,
+        23
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "shenton-chinatown",
+      "name": "Shenton Way-Chinatown (11 gantries)",
+      "gantries": [
+        3,
+        5,
+        6,
+        7,
+        19,
+        20,
+        24,
+        25,
+        28,
+        29,
+        72
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "handy-road",
+      "name": "Handy Road Gantry",
+      "gantries": [
+        48
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "new-bridge-fullerton-sb",
+      "name": "New Bridge Road, South Bridge Road, southbound Fullerton Road, and southbound Bayfront Ave Gantries",
+      "gantries": [
+        61,
+        62,
+        64,
+        69
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "eu-tong-sen-fullerton-nb",
+      "name": "Eu Tong Sen St at Central, northbound Fullerton Road, and northbound Bayfront Ave Gantries",
+      "gantries": [
+        60,
+        63,
+        66
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "upper-boon-keng",
+      "name": "Upper Boon Keng Road near Lorong 1 Geylang",
+      "gantries": [
+        59
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "dunearn",
+      "name": "Dunearn Road eastbound after Dunkirk Avenue",
+      "gantries": [
+        43,
+        44
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "geylang-bahru",
+      "name": "Geylang Bahru westbound after Geylang Bahru Terrace",
+      "gantries": [
+        58
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "geylang-road",
+      "name": "Geylang Road westbound before Kallang River",
+      "gantries": [
+        70
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "kallang-bahru",
+      "name": "Kallang Bahru from PIE",
+      "gantries": [
+        57
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "bendemeer-woodsville",
+      "name": "Bendemeer Road southbound after Woodsville Interchange, Woodsville Tunnel",
+      "gantries": [
+        40,
+        71
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "thomson",
+      "name": "Thomson Road southbound after Toa Payoh Rise",
+      "gantries": [
+        39
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "lorong-6-toa-payoh",
+      "name": "Lorong 6 Toa Payoh from Braddell Road",
+      "gantries": [
+        56
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "upper-bukit-timah",
+      "name": "Upper Bukit Timah Road southbound after Hume Ave",
+      "gantries": [
+        55
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "bke",
+      "name": "BKE between Dairy Farm Road and PIE",
+      "gantries": [
+        54
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "ecp-city",
+      "name": "ECP (City)",
+      "gantries": [
+        30
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "ecp-eastbound-kpe",
+      "name": "ECP eastbound before KPE",
+      "gantries": [
+        73
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "kpe-slip-ecp",
+      "name": "KPE slip road into citybound ECP",
+      "gantries": [
+        80
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "mce-westbound",
+      "name": "MCE westbound before exit to Central Boulevard and before exit to Maxwell Rd",
+      "gantries": [
+        90,
+        91
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    },
+    {
+      "id": "mce-eastbound",
+      "name": "MCE eastbound after entry from Maxwell Road, on slip road after Marina Boulevard",
+      "gantries": [
+        92,
+        93
+      ],
+      "charging": false,
+      "note": "No charge at any time in the LTA table effective 23 Nov 2026, until LTA's next review."
+    }
+  ],
+  "public_holidays": {
+    "source": "Ministry of Manpower (MOM), https://www.mom.gov.sg/employment-practices/public-holidays — gazetted dates for 2026 and 2027. Observed Mondays in lieu are public holidays too (MOM: 'will be a public holiday'), so they are included and flagged.",
+    "2026": [
+      {
+        "date": "2026-01-01",
+        "name": "New Year's Day",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-02-17",
+        "name": "Chinese New Year (Day 1)",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-02-18",
+        "name": "Chinese New Year (Day 2)",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-03-21",
+        "name": "Hari Raya Puasa",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-04-03",
+        "name": "Good Friday",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-05-01",
+        "name": "Labour Day",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-05-27",
+        "name": "Hari Raya Haji",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-05-31",
+        "name": "Vesak Day",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-06-01",
+        "name": "Vesak Day (observed, Monday in lieu)",
+        "observed_in_lieu": true
+      },
+      {
+        "date": "2026-08-09",
+        "name": "National Day",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-08-10",
+        "name": "National Day (observed, Monday in lieu)",
+        "observed_in_lieu": true
+      },
+      {
+        "date": "2026-11-08",
+        "name": "Deepavali",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2026-11-09",
+        "name": "Deepavali (observed, Monday in lieu)",
+        "observed_in_lieu": true
+      },
+      {
+        "date": "2026-12-25",
+        "name": "Christmas Day",
+        "observed_in_lieu": false
+      }
+    ],
+    "2027": [
+      {
+        "date": "2027-01-01",
+        "name": "New Year's Day",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-02-06",
+        "name": "Chinese New Year (Day 1)",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-02-07",
+        "name": "Chinese New Year (Day 2)",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-02-08",
+        "name": "Chinese New Year (observed, Monday in lieu)",
+        "observed_in_lieu": true
+      },
+      {
+        "date": "2027-03-10",
+        "name": "Hari Raya Puasa",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-03-26",
+        "name": "Good Friday",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-05-01",
+        "name": "Labour Day",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-05-17",
+        "name": "Hari Raya Haji",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-05-20",
+        "name": "Vesak Day",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-08-09",
+        "name": "National Day",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-10-28",
+        "name": "Deepavali",
+        "observed_in_lieu": false
+      },
+      {
+        "date": "2027-12-25",
+        "name": "Christmas Day",
+        "observed_in_lieu": false
+      }
+    ]
+  },
+  "upcoming_changes_note": "LTA announced (16 Nov 2026) changes from 4 Jan 2027, when the Dec school-holiday $1 cuts end: PIE at Kallang Bahru / slip road into Bendemeer (group pie-kallang-bahru) rises from $4 to $5 between 08:30 and 09:00, and the northbound CTE before the PIE goes from $0 to $1 between 17:00 and 17:30. These are NOT in this file — this file is the table effective 23 Nov 2026. Re-fetch the LTA ERP Rates PDF in January 2027 and update effective_date.",
+  "rates_unknown": []
+}

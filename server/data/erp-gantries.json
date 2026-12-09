@@ -1,0 +1,707 @@
+{
+  "meta": {
+    "dataset": "Singapore ERP gantries",
+    "source": "Land Transport Authority (LTA) — 'LTA Gantry (GEOJSON)', data.gov.sg",
+    "source_dataset_id": "d_753090823cc9920ac41efaa6530c5893",
+    "source_dataset_url": "https://data.gov.sg/datasets/d_753090823cc9920ac41efaa6530c5893/view",
+    "source_updated": "2024-06-06",
+    "source_licence": "Singapore Open Data Licence version 1.0",
+    "cross_check": "LTA DataMall 'ERP Gantry' shapefile, ERPGantry_Sep2026.zip (Sep 2026, SVY21) — same 106 ERP-type records; coordinates agree to <1 m after SVY21 to WGS84 conversion",
+    "fetched": "2026-12-09",
+    "coordinate_system": "WGS84 (EPSG:4326); lat/lng in decimal degrees, 6 decimal places",
+    "coordinate_note": "Each gantry is a line across the carriageway in the source data; lat/lng is the midpoint of that line.",
+    "gantry_count": 71,
+    "group_count": 35,
+    "missing_coordinates": [
+      {
+        "gantry_number": 41,
+        "name": "AYE to Tuas before Clementi Road",
+        "group": "aye-tuas-buona-vista",
+        "reason": "No geometry carries this number in the LTA GeoJSON or the LTA DataMall ERP Gantry shapefile, and no unnumbered geometry could be matched to it without guessing. Included in the rates file; position to be added when LTA publishes it."
+      },
+      {
+        "gantry_number": 50,
+        "name": "KPE Southbound after Defu Flyover",
+        "group": "kpe-defu",
+        "reason": "No geometry carries this number in the LTA GeoJSON or the LTA DataMall ERP Gantry shapefile, and no unnumbered geometry could be matched to it without guessing. Included in the rates file; position to be added when LTA publishes it."
+      },
+      {
+        "gantry_number": 52,
+        "name": "Clementi Avenue 6 into AYE (City)",
+        "group": "aye-citybound-jurong",
+        "reason": "No geometry carries this number in the LTA GeoJSON or the LTA DataMall ERP Gantry shapefile, and no unnumbered geometry could be matched to it without guessing. Included in the rates file; position to be added when LTA publishes it."
+      },
+      {
+        "gantry_number": 53,
+        "name": "Clementi Avenue 2 into AYE (City)",
+        "group": "aye-citybound-jurong",
+        "reason": "No geometry carries this number in the LTA GeoJSON or the LTA DataMall ERP Gantry shapefile, and no unnumbered geometry could be matched to it without guessing. Included in the rates file; position to be added when LTA publishes it."
+      },
+      {
+        "gantry_number": 68,
+        "name": "CTE slip road to PIE (Changi) / Serangoon Road",
+        "group": "cte-slip-to-pie",
+        "reason": "No geometry carries this number in the LTA GeoJSON or the LTA DataMall ERP Gantry shapefile, and no unnumbered geometry could be matched to it without guessing. Included in the rates file; position to be added when LTA publishes it."
+      },
+      {
+        "gantry_number": 71,
+        "name": "Woodsville Tunnel",
+        "group": "bendemeer-woodsville",
+        "reason": "No geometry carries this number in the LTA GeoJSON or the LTA DataMall ERP Gantry shapefile, and no unnumbered geometry could be matched to it without guessing. Included in the rates file; position to be added when LTA publishes it."
+      },
+      {
+        "gantry_number": 74,
+        "name": "AYE Citybound after Jurong Town Hall",
+        "group": "aye-citybound-jurong",
+        "reason": "No geometry carries this number in the LTA GeoJSON or the LTA DataMall ERP Gantry shapefile, and no unnumbered geometry could be matched to it without guessing. Included in the rates file; position to be added when LTA publishes it."
+      }
+    ],
+    "data_quality_notes": [
+      "The source GeoJSON contains 106 gantry structures; 26 have a blank or UNK gantry number and 16 carry numbers outside the 78 ERP numbers (e.g. 81-89, 801-809) — those are other gantry structures (EMAS/height/directional) and are excluded here.",
+      "Source gantry 28 is listed twice: the Central Boulevard position is kept; the second record (Republic Avenue) contradicts LTA's own location list for gantry 28 and is excluded as a source data error.",
+      "13 gantries have no number in the source geometry; their positions come from unnumbered LTA geometries matched as documented in each entry's 'source' field (road reverse-geocode + OSM carriageway direction). No position was invented.",
+      "LTA began removing physical ERP gantries from end-2025 under ERP 2.0 (satellite-based charging). Positions are as published by LTA; charging locations remain as in the rate table."
+    ]
+  },
+  "gantries": [
+    {
+      "id": "erp-1",
+      "gantry_number": 1,
+      "name": "Victoria Street",
+      "group": "bugis-marina",
+      "lat": 1.300404,
+      "lng": 103.855752,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-2",
+      "gantry_number": 2,
+      "name": "Nicoll Highway",
+      "group": "bugis-marina",
+      "lat": 1.299633,
+      "lng": 103.861945,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-3",
+      "gantry_number": 3,
+      "name": "Eu Tong Sen Street",
+      "group": "shenton-chinatown",
+      "lat": 1.280697,
+      "lng": 103.84028,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-4",
+      "gantry_number": 4,
+      "name": "Orchard Link",
+      "group": "orchard",
+      "lat": 1.300642,
+      "lng": 103.834937,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-5",
+      "gantry_number": 5,
+      "name": "Lim Teck Kim Road",
+      "group": "shenton-chinatown",
+      "lat": 1.273467,
+      "lng": 103.841867,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-6",
+      "gantry_number": 6,
+      "name": "Anson Road",
+      "group": "shenton-chinatown",
+      "lat": 1.273307,
+      "lng": 103.844415,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-7",
+      "gantry_number": 7,
+      "name": "Tanjong Pagar Road",
+      "group": "shenton-chinatown",
+      "lat": 1.273002,
+      "lng": 103.843099,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-9",
+      "gantry_number": 9,
+      "name": "Bencoolen Street",
+      "group": "bugis-marina",
+      "lat": 1.302678,
+      "lng": 103.853461,
+      "source": "matched:Unnumbered LTA geometry on Bencoolen Street (reverse-geocoded); gantry 9 is the only ERP gantry on Bencoolen Street."
+    },
+    {
+      "id": "erp-10",
+      "gantry_number": 10,
+      "name": "Queen Street",
+      "group": "bugis-marina",
+      "lat": 1.301291,
+      "lng": 103.854948,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-11",
+      "gantry_number": 11,
+      "name": "North Bridge Road",
+      "group": "bugis-marina",
+      "lat": 1.299621,
+      "lng": 103.856457,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-12",
+      "gantry_number": 12,
+      "name": "Oxley Road",
+      "group": "orchard",
+      "lat": 1.299254,
+      "lng": 103.841383,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-13",
+      "gantry_number": 13,
+      "name": "Orchard Road",
+      "group": "orchard",
+      "lat": 1.304795,
+      "lng": 103.83224,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-14",
+      "gantry_number": 14,
+      "name": "Orchard Turn",
+      "group": "orchard",
+      "lat": 1.303526,
+      "lng": 103.83264,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-15",
+      "gantry_number": 15,
+      "name": "Killiney Road",
+      "group": "orchard",
+      "lat": 1.299514,
+      "lng": 103.839831,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-16",
+      "gantry_number": 16,
+      "name": "Beach Road",
+      "group": "bugis-marina",
+      "lat": 1.297949,
+      "lng": 103.857692,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-17",
+      "gantry_number": 17,
+      "name": "Temasek Boulevard",
+      "group": "bugis-marina",
+      "lat": 1.295998,
+      "lng": 103.859687,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-18",
+      "gantry_number": 18,
+      "name": "Republic Boulevard",
+      "group": "bugis-marina",
+      "lat": 1.296217,
+      "lng": 103.862406,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-19",
+      "gantry_number": 19,
+      "name": "Havelock Road / Clemenceau Ave",
+      "group": "shenton-chinatown",
+      "lat": 1.288441,
+      "lng": 103.841591,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-20",
+      "gantry_number": 20,
+      "name": "Havelock Road / CTE Exit",
+      "group": "shenton-chinatown",
+      "lat": 1.287802,
+      "lng": 103.842721,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-21",
+      "gantry_number": 21,
+      "name": "Buyong Road",
+      "group": "orchard",
+      "lat": 1.300568,
+      "lng": 103.843194,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-22",
+      "gantry_number": 22,
+      "name": "Kramat Road",
+      "group": "orchard",
+      "lat": 1.301622,
+      "lng": 103.841987,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-23",
+      "gantry_number": 23,
+      "name": "River Valley Road",
+      "group": "bugis-marina",
+      "lat": 1.292956,
+      "lng": 103.843975,
+      "source": "matched:Unnumbered LTA geometry on River Valley Road (reverse-geocoded); gantry 23 is the only ERP gantry on River Valley Road."
+    },
+    {
+      "id": "erp-24",
+      "gantry_number": 24,
+      "name": "Merchant Road / Clemenceau Ave",
+      "group": "shenton-chinatown",
+      "lat": 1.290048,
+      "lng": 103.842397,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-25",
+      "gantry_number": 25,
+      "name": "Merchant Road / CTE Exit",
+      "group": "shenton-chinatown",
+      "lat": 1.288699,
+      "lng": 103.844417,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-26",
+      "gantry_number": 26,
+      "name": "Clemenceau Ave",
+      "group": "orchard",
+      "lat": 1.297703,
+      "lng": 103.843711,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-27",
+      "gantry_number": 27,
+      "name": "Cairnhill Road",
+      "group": "orchard",
+      "lat": 1.305698,
+      "lng": 103.837647,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-28",
+      "gantry_number": 28,
+      "name": "Central Boulevard",
+      "group": "shenton-chinatown",
+      "lat": 1.27442,
+      "lng": 103.860562,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-29",
+      "gantry_number": 29,
+      "name": "Slip Road from Westbound MCE towards Maxwell Road",
+      "group": "shenton-chinatown",
+      "lat": 1.274645,
+      "lng": 103.850071,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-30",
+      "gantry_number": 30,
+      "name": "ECP to City",
+      "group": "ecp-city",
+      "lat": 1.295357,
+      "lng": 103.876768,
+      "source": "matched:Unnumbered LTA geometry on the westbound (citybound) carriageway of the ECP (OSM way direction 267 deg); gantry 30 is 'ECP to City'."
+    },
+    {
+      "id": "erp-31",
+      "gantry_number": 31,
+      "name": "CTE after Braddell Road",
+      "group": "cte-after-braddell",
+      "lat": 1.333372,
+      "lng": 103.862419,
+      "source": "matched:Unnumbered LTA geometry on the southbound CTE mainline between Braddell Road and Serangoon Road (OSM way direction 179 deg); the only unaccounted southbound ERP gantry in that stretch."
+    },
+    {
+      "id": "erp-32",
+      "gantry_number": 32,
+      "name": "PIE after Kallang Bahru on Woodsville Flyover",
+      "group": "pie-kallang-bahru",
+      "lat": 1.326321,
+      "lng": 103.870506,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-33",
+      "gantry_number": 33,
+      "name": "CTE from Serangoon Road",
+      "group": "cte-after-braddell",
+      "lat": 1.329084,
+      "lng": 103.864612,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-34",
+      "gantry_number": 34,
+      "name": "CTE from Balestier Road",
+      "group": "cte-after-braddell",
+      "lat": 1.318356,
+      "lng": 103.851642,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-35",
+      "gantry_number": 35,
+      "name": "CTE before Braddell Road",
+      "group": "cte-amk-braddell",
+      "lat": 1.346592,
+      "lng": 103.859387,
+      "source": "matched:Unnumbered LTA geometry on the CTE between Ang Mo Kio Ave 1 and Braddell Road (reverse-geocoded CTE, Lorong Chuan area, lat 1.3466 between Braddell 1.340 and AMK Ave 1)."
+    },
+    {
+      "id": "erp-36",
+      "gantry_number": 36,
+      "name": "AYE to City before Alexandra Road",
+      "group": "aye-portsdown-alexandra",
+      "lat": 1.286743,
+      "lng": 103.796802,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-37",
+      "gantry_number": 37,
+      "name": "PIE to Changi after Adam Road Exit",
+      "group": "pie-adam",
+      "lat": 1.330684,
+      "lng": 103.819901,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-38",
+      "gantry_number": 38,
+      "name": "PIE to Changi / Whitley Road",
+      "group": "pie-adam",
+      "lat": 1.327605,
+      "lng": 103.828317,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-39",
+      "gantry_number": 39,
+      "name": "Thomson Road after Toa Payoh Rise",
+      "group": "thomson",
+      "lat": 1.336294,
+      "lng": 103.837206,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-40",
+      "gantry_number": 40,
+      "name": "Bendemeer Road",
+      "group": "bendemeer-woodsville",
+      "lat": 1.327247,
+      "lng": 103.868467,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-42",
+      "gantry_number": 42,
+      "name": "PIE into CTE",
+      "group": "pie-slip-to-cte",
+      "lat": 1.329006,
+      "lng": 103.864616,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-43",
+      "gantry_number": 43,
+      "name": "Dunearn Road / Wayang Satu Flyover",
+      "group": "dunearn",
+      "lat": 1.321577,
+      "lng": 103.823636,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-44",
+      "gantry_number": 44,
+      "name": "Dunearn Road / Whitley Road",
+      "group": "dunearn",
+      "lat": 1.321135,
+      "lng": 103.825303,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-45",
+      "gantry_number": 45,
+      "name": "PIE slip road to Bendemeer Road",
+      "group": "pie-kallang-bahru",
+      "lat": 1.326222,
+      "lng": 103.870406,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-46",
+      "gantry_number": 46,
+      "name": "CTE Northbound after PIE",
+      "group": "cte-northbound-pie-braddell",
+      "lat": 1.332743,
+      "lng": 103.86218,
+      "source": "matched:Unnumbered LTA geometry on the northbound CTE mainline (OSM way direction 357 deg) north of the PIE interchange; 'CTE Northbound after PIE'."
+    },
+    {
+      "id": "erp-47",
+      "gantry_number": 47,
+      "name": "Orchard Road after YMCA",
+      "group": "ymca-fort-canning",
+      "lat": 1.298025,
+      "lng": 103.847993,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-48",
+      "gantry_number": 48,
+      "name": "Orchard Road after Handy Road",
+      "group": "handy-road",
+      "lat": 1.298737,
+      "lng": 103.848065,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-49",
+      "gantry_number": 49,
+      "name": "Fort Canning Tunnel",
+      "group": "ymca-fort-canning",
+      "lat": 1.297733,
+      "lng": 103.846393,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-51",
+      "gantry_number": 51,
+      "name": "CTE Northbound before exit to PIE",
+      "group": "cte-northbound-jalan-bahagia",
+      "lat": 1.326089,
+      "lng": 103.860529,
+      "source": "matched:Unnumbered LTA geometry on the northbound CTE mainline (OSM way direction 48 deg) between Jalan Bahagia and the PIE exit, just before the exit to PIE."
+    },
+    {
+      "id": "erp-54",
+      "gantry_number": 54,
+      "name": "BKE southbound between Dairy Farm Road and PIE",
+      "group": "bke",
+      "lat": 1.353552,
+      "lng": 103.787779,
+      "source": "matched:Unnumbered LTA geometry on the Bukit Timah Expressway (reverse-geocoded) between Dairy Farm Road and PIE; gantry 54 is the only ERP gantry on the BKE."
+    },
+    {
+      "id": "erp-55",
+      "gantry_number": 55,
+      "name": "Upper Bukit Timah Road southbound after Hume Ave",
+      "group": "upper-bukit-timah",
+      "lat": 1.353091,
+      "lng": 103.769694,
+      "source": "matched:Unnumbered LTA geometry on Upper Bukit Timah Road (reverse-geocoded), ~150 m south of the Hume Avenue junction (1.35444 N, Hume MRT station) — i.e. southbound after Hume Ave."
+    },
+    {
+      "id": "erp-56",
+      "gantry_number": 56,
+      "name": "Lorong 6 Toa Payoh from Braddell Road",
+      "group": "lorong-6-toa-payoh",
+      "lat": 1.340873,
+      "lng": 103.853394,
+      "source": "numbered-duplicate-averaged"
+    },
+    {
+      "id": "erp-57",
+      "gantry_number": 57,
+      "name": "Kallang Bahru from PIE",
+      "group": "kallang-bahru",
+      "lat": 1.321941,
+      "lng": 103.872836,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-58",
+      "gantry_number": 58,
+      "name": "Geylang Bahru westbound after Geylang Bahru Terrace",
+      "group": "geylang-bahru",
+      "lat": 1.320148,
+      "lng": 103.871763,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-59",
+      "gantry_number": 59,
+      "name": "Upper Boon Keng Road near Lorong 1 Geylang",
+      "group": "upper-boon-keng",
+      "lat": 1.313665,
+      "lng": 103.870612,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-60",
+      "gantry_number": 60,
+      "name": "Eu Tong Sen Street at Central",
+      "group": "eu-tong-sen-fullerton-nb",
+      "lat": 1.28939,
+      "lng": 103.847598,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-61",
+      "gantry_number": 61,
+      "name": "New Bridge Road",
+      "group": "new-bridge-fullerton-sb",
+      "lat": 1.28926,
+      "lng": 103.847712,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-62",
+      "gantry_number": 62,
+      "name": "South Bridge Road",
+      "group": "new-bridge-fullerton-sb",
+      "lat": 1.28854,
+      "lng": 103.848962,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-63",
+      "gantry_number": 63,
+      "name": "Fullerton Road (northbound)",
+      "group": "eu-tong-sen-fullerton-nb",
+      "lat": 1.285962,
+      "lng": 103.853587,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-64",
+      "gantry_number": 64,
+      "name": "Fullerton Road (southbound)",
+      "group": "new-bridge-fullerton-sb",
+      "lat": 1.285959,
+      "lng": 103.853786,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-65",
+      "gantry_number": 65,
+      "name": "PIE westbound before Eunos Link",
+      "group": "pie-eunos",
+      "lat": 1.328564,
+      "lng": 103.911632,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-66",
+      "gantry_number": 66,
+      "name": "Bayfront Avenue (northbound)",
+      "group": "eu-tong-sen-fullerton-nb",
+      "lat": 1.285437,
+      "lng": 103.860738,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-67",
+      "gantry_number": 67,
+      "name": "PIE to CTE northbound before Braddell Road",
+      "group": "cte-northbound-pie-braddell",
+      "lat": 1.333154,
+      "lng": 103.861854,
+      "source": "matched:Unnumbered LTA geometry on the PIE-to-CTE northbound slip road (OSM motorway_link, destination CTE, direction 27 deg) before Braddell Road."
+    },
+    {
+      "id": "erp-69",
+      "gantry_number": 69,
+      "name": "Bayfront Avenue (southbound)",
+      "group": "new-bridge-fullerton-sb",
+      "lat": 1.28543,
+      "lng": 103.860884,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-70",
+      "gantry_number": 70,
+      "name": "Geylang Road westbound before Kallang River",
+      "group": "geylang-road",
+      "lat": 1.310061,
+      "lng": 103.871001,
+      "source": "matched:Unnumbered LTA geometry on Geylang Road (reverse-geocoded), east of the Kallang River — i.e. westbound before Kallang River; gantry 70 is the only ERP gantry on Geylang Road."
+    },
+    {
+      "id": "erp-72",
+      "gantry_number": 72,
+      "name": "Sheares Avenue towards Sheares Link",
+      "group": "shenton-chinatown",
+      "lat": 1.284339,
+      "lng": 103.861518,
+      "source": "matched:Unnumbered LTA geometry on Sheares Avenue (reverse-geocoded); gantry 72 is the only ERP gantry on Sheares Avenue."
+    },
+    {
+      "id": "erp-73",
+      "gantry_number": 73,
+      "name": "ECP eastbound before KPE",
+      "group": "ecp-eastbound-kpe",
+      "lat": 1.295451,
+      "lng": 103.872156,
+      "source": "matched:Unnumbered LTA geometry on the eastbound carriageway of the ECP (OSM way direction 89 deg); gantry 73 is 'ECP eastbound before KPE'."
+    },
+    {
+      "id": "erp-80",
+      "gantry_number": 80,
+      "name": "KPE slip road into citybound ECP",
+      "group": "kpe-slip-ecp",
+      "lat": 1.293877,
+      "lng": 103.875382,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-90",
+      "gantry_number": 90,
+      "name": "MCE westbound before exit to Central Boulevard",
+      "group": "mce-westbound",
+      "lat": 1.274991,
+      "lng": 103.867034,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-91",
+      "gantry_number": 91,
+      "name": "MCE westbound before exit to Maxwell Road",
+      "group": "mce-westbound",
+      "lat": 1.270654,
+      "lng": 103.856657,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-92",
+      "gantry_number": 92,
+      "name": "MCE eastbound after entry from Maxwell Road",
+      "group": "mce-eastbound",
+      "lat": 1.274653,
+      "lng": 103.865773,
+      "source": "numbered"
+    },
+    {
+      "id": "erp-93",
+      "gantry_number": 93,
+      "name": "MCE eastbound on slip road after Marina Boulevard",
+      "group": "mce-eastbound",
+      "lat": 1.271052,
+      "lng": 103.856496,
+      "source": "numbered"
+    }
+  ]
+}
