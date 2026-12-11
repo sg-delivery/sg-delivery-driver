@@ -54,7 +54,13 @@ async function request(method, table, opts = {}) {
     apikey: key,
     'Content-Type': 'application/json',
   };
-  if (opts.returnRepresentation) headers.Prefer = 'return=representation';
+  // Prefer header: return=representation and/or caller-supplied values
+  // (opts.prefer, a string or array — e.g. 'resolution=ignore-duplicates'
+  // for insert-ignore-duplicates upserts), combined into one header.
+  const prefer = [];
+  if (opts.returnRepresentation) prefer.push('return=representation');
+  if (opts.prefer) prefer.push(...(Array.isArray(opts.prefer) ? opts.prefer : [opts.prefer]));
+  if (prefer.length) headers.Prefer = prefer.join(', ');
   const res = await fetch(url, {
     method,
     headers,

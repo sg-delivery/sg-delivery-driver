@@ -9,6 +9,7 @@ const auth = require('./auth');
 const search = require('./search');
 const ai = require('./ai');
 const erp = require('./erp');
+const promotion = require('./promotion');
 
 function err(message, status = 400) {
   const e = new Error(message);
@@ -265,6 +266,13 @@ function driverShareCents(fareCents) {
 
 async function computeWallet(driver) {
   const phone = driver.phone;
+  // Promotion bonuses: credit any finished weekday/weekend periods first
+  // (lazy, insert-ignore-duplicates), then add credited bonuses to the
+  // available balance. Both steps are guarded in promotion.js — if the
+  // promotion tables do not exist yet, bonuses read as 0 and the wallet
+  // maths below is exactly as before.
+  await promotion.ensureCredits(sb, phone);
+  const bonusCents = await promotion.sumBonusCents(sb, phone);
   const delivered = await sb.get('delivery_orders', {
     select: 'id,fare_cents',
     driver_phone: `eq.${phone}`,
@@ -296,9 +304,10 @@ async function computeWallet(driver) {
   // A rejected withdrawal returns its amount to the balance (it is never
   // subtracted). A balance of 0 after withdrawing the full payout is
   // correct, not a bug.
-  const availableCents = earnedCents - pendingWithdrawalsCents - paidWithdrawalsCents;
+  const availableCents = earnedCents + bonusCents - pendingWithdrawalsCents - paidWithdrawalsCents;
   return {
     earnedCents,
+    bonusCents,
     availableCents,
     completedJobs: (delivered || []).length,
     totalFaresCents,
@@ -938,6 +947,14 @@ async function listOrders(body) {
     orders.push(o);
   }
   orders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+  // Promotion acceptance rate: log exactly the available (searching) jobs
+  // returned here — after vehicle, preference and 3–5 km filters — as
+  // offers for this driver, but only while on duty. Fire-and-forget
+  // insert-ignore-duplicates; it must never block or fail this response
+  // (listOrders polls every 20 seconds).
+  if (driver.on_duty && available.length) {
+    promotion.logJobOffers(sb, driver.phone, available.map((o) => o.id));
+  }
   return {
     orders,
     availableCount: available.length,
@@ -986,6 +1003,10 @@ async function acceptOrder(body) {
     accepted_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
   }, { id: `eq.${uuid}` });
+  // Promotion acceptance rate: mark this driver's offer accepted (or
+  // insert an accepted offer if none was logged). Guarded inside
+  // promotion.js — a missing offers table never fails the accept.
+  await promotion.markOfferAccepted(sb, driver.phone, uuid);
   const updated = await getOrderByUuid(uuid);
   const rankMap = await orderIdRank();
   return {
@@ -1457,6 +1478,15 @@ async function getDriverWallet(body) {
     bankAccountMasked: auth.maskBankAccount(driver.bank_account_number),
     hasBankDetails: Boolean(driver.bank_name && driver.bank_account_number),
   };
+}
+
+// Weekday/weekend promotion state for the Promotion card: current
+// period (whichever contains now), last finished period with its
+// credited status, and recent credited bonuses. Finished periods are
+// credited lazily inside getPromotionState (ensureCredits).
+async function getDriverPromotion(body) {
+  const { driver } = await requireDriver(body);
+  return promotion.getPromotionState(sb, driver.phone);
 }
 
 async function requestWithdrawal(body) {
@@ -2053,6 +2083,7 @@ const ACTIONS = {
   listErpGantries,
   setDriverDuty,
   getDriverWallet,
+  getDriverPromotion,
   requestWithdrawal,
   getDriverStatements,
   listWithdrawals,
