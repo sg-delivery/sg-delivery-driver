@@ -383,6 +383,12 @@ export default function Wallet({ driver, onDriverChanged }) {
             <span className="text-gray-500">Completed jobs</span>
             <span className="font-semibold">{wallet.completedJobs}</span>
           </div>
+          {wallet.bonusCents > 0 && (
+            <div className="flex justify-between">
+              <span className="text-gray-500">Promotion bonuses</span>
+              <span className="font-semibold">{fmtCents(wallet.bonusCents)}</span>
+            </div>
+          )}
           <div className="flex justify-between">
             <span className="text-gray-500">Available balance</span>
             <span className="font-semibold">{fmtCents(wallet.availableCents)}</span>

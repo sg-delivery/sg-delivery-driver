@@ -233,6 +233,7 @@ export function normWallet(d) {
   const w = d.wallet ?? d
   return {
     earnedCents: w.earned_cents ?? w.earnedCents ?? 0,
+    bonusCents: w.bonus_cents ?? w.bonusCents ?? 0,
     availableCents: w.available_cents ?? w.availableCents ?? 0,
     completedJobs: w.completed_jobs ?? w.completedJobs ?? 0,
     totalFaresCents: w.total_fares_cents ?? w.totalFaresCents ?? 0,
@@ -304,6 +305,7 @@ export const addErpCharge = (token, id, amountCents, gantryId) =>
 export const listErpGantries = (token) => apiCall('listErpGantries', { token })
 
 export const getDriverWallet = (token) => apiCall('getDriverWallet', { token })
+export const getDriverPromotion = (token) => apiCall('getDriverPromotion', { token })
 export const requestWithdrawal = (token, amountCents) =>
   apiCall('requestWithdrawal', { token, amountCents })
 export const getDriverStatements = (token, period) =>

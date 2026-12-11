@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { distanceKm, fmtCents, googleMapsDirUrl, shortArea, vehicleLabel } from './utils'
+import PromotionCard from './PromotionCard'
 
 // ---------------------------------------------------------------------------
 // Available-job filtering. Applied in this order:
@@ -303,6 +304,8 @@ export default function Pickup({
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">
+      <PromotionCard />
+
       <div className="flex items-center justify-between">
         <h1 className="text-lg font-bold">Available jobs</h1>
         <button
