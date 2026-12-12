@@ -1,8 +1,11 @@
 // Driver promotion: one weekly scheme with two periods (Asia/Singapore).
 //   Weekend: Sat 00:00 – Sun 23:59:59 SGT, tiers 13→S$13, 21→S$26, 32→S$49.
 //   Weekday: Mon 00:00 – Fri 23:59:59 SGT, tiers 10→S$5, 17→S$12, 23→S$25.
-// Highest tier only. A bonus is paid only when, in that same period, the
-// driver's acceptance rate is at least 90% AND they have 0 no-shows.
+// Highest tier only. A bonus is paid when, in that same period, the
+// driver reaches a tier AND has 0 no-shows. Acceptance rate is computed
+// and shown for information only — it never gates the bonus (jobs are
+// broadcast, so jobs taken by other drivers must not count against a
+// driver). Offer logging is unchanged.
 // Bonuses are credited to the wallet automatically after the period ends
 // (lazily, on the next wallet/promotion read — see ensureCredits).
 //
@@ -23,8 +26,6 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const PROMO_START_WEEKEND = '2026-12-12';
 const PROMO_START_WEEKDAY = '2026-12-14';
 const PROMO_START = PROMO_START_WEEKEND;
-
-const MIN_ACCEPTANCE_RATE = 90; // percent
 
 const TIERS = {
   weekend: [
@@ -200,18 +201,12 @@ function nextTierFor(periodType, completed) {
   return null;
 }
 
-// Acceptance rate in percent. No offers (or the offers table not existing
-// yet, which reads as no offers) means 100% — a driver is never punished
-// for jobs the system did not show them.
+// Acceptance rate in percent, for information only — it does not affect
+// bonus eligibility. No offers (or the offers table not existing yet,
+// which reads as no offers) means 100%.
 function acceptanceRate(offers, acceptedOffers) {
   if (!offers || offers <= 0) return 100;
   return (acceptedOffers / offers) * 100;
-}
-
-// The 90% gate, compared in integers so 89.95% can never round up to a pass.
-function meetsAcceptanceGate(offers, acceptedOffers) {
-  if (!offers || offers <= 0) return true;
-  return acceptedOffers * 100 >= MIN_ACCEPTANCE_RATE * offers;
 }
 
 function inWindow(ms, window) {
@@ -258,10 +253,11 @@ function statsFromRows(orders, offers, period) {
   const rate = acceptanceRate(offerCount, acceptedOffers);
   const tierCents = tierBonusCents(window.periodType, completed);
   const promoPeriod = isPromoPeriod(window.periodType, window.periodStart);
+  // Eligibility: tier reached AND 0 no-shows. Acceptance rate is
+  // information only and never gates the bonus.
   const eligible = promoPeriod
     && tierCents > 0
-    && noShows === 0
-    && meetsAcceptanceGate(offerCount, acceptedOffers);
+    && noShows === 0;
 
   return {
     periodType: window.periodType,
@@ -273,7 +269,7 @@ function statsFromRows(orders, offers, period) {
     completed,
     offers: offerCount,
     acceptedOffers,
-    // Rounded for display/storage; the gate above used exact integers.
+    // Rounded for display/storage (information only, not a bonus gate).
     acceptanceRate: Math.round(rate * 100) / 100,
     noShows,
     tierBonusCents: tierCents,
@@ -292,7 +288,7 @@ function statsFromRows(orders, offers, period) {
 // The driver's delivered/cancelled orders plus their job offers. Orders
 // are fetched wide and filtered in statsFromRows so naive timestamps are
 // judged as UTC here, not by the database session timezone. A missing
-// offers table reads as no offers (acceptance 100%).
+// offers table reads as no offers (acceptance 100%, information only).
 async function fetchPromoRows(sb, phone) {
   const orders = await sb.get('delivery_orders', {
     select: 'status,delivered_at,cancelled_by,updated_at',
@@ -502,7 +498,6 @@ async function getPromotionState(sb, phone, nowMs = Date.now()) {
     tiers: current.tiers,
     weekdayTiers: TIERS.weekday,
     weekendTiers: TIERS.weekend,
-    minAcceptanceRate: MIN_ACCEPTANCE_RATE,
     promoStart: PROMO_START,
     current,
     last,
@@ -514,7 +509,6 @@ module.exports = {
   PROMO_START,
   PROMO_START_WEEKEND,
   PROMO_START_WEEKDAY,
-  MIN_ACCEPTANCE_RATE,
   TIERS,
   PERIOD_LABELS,
   MAX_LOOKBACK_PERIODS,
@@ -532,7 +526,6 @@ module.exports = {
   tierBonusCents,
   nextTierFor,
   acceptanceRate,
-  meetsAcceptanceGate,
   statsFromRows,
   // DB helpers
   fetchPromoRows,
