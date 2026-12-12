@@ -2,10 +2,8 @@
 //   Weekend: Sat 00:00 – Sun 23:59:59 SGT, tiers 13→S$13, 21→S$26, 32→S$49.
 //   Weekday: Mon 00:00 – Fri 23:59:59 SGT, tiers 10→S$5, 17→S$12, 23→S$25.
 // Highest tier only. A bonus is paid when, in that same period, the
-// driver reaches a tier AND has 0 no-shows. Acceptance rate is computed
-// and shown for information only — it never gates the bonus (jobs are
-// broadcast, so jobs taken by other drivers must not count against a
-// driver). Offer logging is unchanged.
+// driver reaches a tier AND has an acceptance rate of 90% or above AND
+// has 0 no-shows.
 // Bonuses are credited to the wallet automatically after the period ends
 // (lazily, on the next wallet/promotion read — see ensureCredits).
 //
@@ -39,6 +37,9 @@ const TIERS = {
     { orders: 23, bonusCents: 2500 },
   ],
 };
+
+// Minimum acceptance rate (percent) required to earn a bonus.
+const MIN_ACCEPTANCE_RATE = 90;
 
 const PERIOD_DAYS = { weekend: 2, weekday: 5 };
 const PERIOD_LABELS = {
@@ -201,9 +202,8 @@ function nextTierFor(periodType, completed) {
   return null;
 }
 
-// Acceptance rate in percent, for information only — it does not affect
-// bonus eligibility. No offers (or the offers table not existing yet,
-// which reads as no offers) means 100%.
+// Acceptance rate in percent. No offers (or the offers table not
+// existing yet, which reads as no offers) means 100%.
 function acceptanceRate(offers, acceptedOffers) {
   if (!offers || offers <= 0) return 100;
   return (acceptedOffers / offers) * 100;
@@ -253,10 +253,11 @@ function statsFromRows(orders, offers, period) {
   const rate = acceptanceRate(offerCount, acceptedOffers);
   const tierCents = tierBonusCents(window.periodType, completed);
   const promoPeriod = isPromoPeriod(window.periodType, window.periodStart);
-  // Eligibility: tier reached AND 0 no-shows. Acceptance rate is
-  // information only and never gates the bonus.
+  // Eligibility: tier reached AND acceptance rate 90% or above AND
+  // 0 no-shows.
   const eligible = promoPeriod
     && tierCents > 0
+    && rate >= MIN_ACCEPTANCE_RATE
     && noShows === 0;
 
   return {
@@ -269,7 +270,7 @@ function statsFromRows(orders, offers, period) {
     completed,
     offers: offerCount,
     acceptedOffers,
-    // Rounded for display/storage (information only, not a bonus gate).
+    // Rounded for display/storage.
     acceptanceRate: Math.round(rate * 100) / 100,
     noShows,
     tierBonusCents: tierCents,
@@ -288,7 +289,7 @@ function statsFromRows(orders, offers, period) {
 // The driver's delivered/cancelled orders plus their job offers. Orders
 // are fetched wide and filtered in statsFromRows so naive timestamps are
 // judged as UTC here, not by the database session timezone. A missing
-// offers table reads as no offers (acceptance 100%, information only).
+// offers table reads as no offers (acceptance 100%).
 async function fetchPromoRows(sb, phone) {
   const orders = await sb.get('delivery_orders', {
     select: 'status,delivered_at,cancelled_by,updated_at',
@@ -495,6 +496,7 @@ async function getPromotionState(sb, phone, nowMs = Date.now()) {
     .map(shapeBonusRow);
 
   return {
+    minAcceptanceRate: MIN_ACCEPTANCE_RATE,
     tiers: current.tiers,
     weekdayTiers: TIERS.weekday,
     weekendTiers: TIERS.weekend,
@@ -506,6 +508,7 @@ async function getPromotionState(sb, phone, nowMs = Date.now()) {
 }
 
 module.exports = {
+  MIN_ACCEPTANCE_RATE,
   PROMO_START,
   PROMO_START_WEEKEND,
   PROMO_START_WEEKDAY,
