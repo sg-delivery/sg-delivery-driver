@@ -5,8 +5,8 @@ import { fmtCents } from './utils'
 // ---------------------------------------------------------------------------
 // Promotion card (Pickup tab): the current weekday (Mon–Fri) or weekend
 // (Sat–Sun) promotion period — tiers, completed count, progress to the
-// next tier, acceptance rate and no-shows — plus the most recent finished
-// period's result. Fetches on mount and every 60 seconds. If the fetch
+// next tier, no-shows and acceptance rate (information only) — plus the
+// most recent finished period's result. Fetches on mount and every 60 seconds. If the fetch
 // fails the card simply does not show; it must never break the job list.
 // ---------------------------------------------------------------------------
 
@@ -36,13 +36,10 @@ function periodName(period) {
 }
 
 // One plain status line for the current period.
-function statusLine(current, minAcceptanceRate) {
+function statusLine(current) {
   if (!current) return ''
   if (current.noShows > 0) {
     return 'Conditions not met — a no-show this period means no bonus this period.'
-  }
-  if (current.acceptanceRate < minAcceptanceRate) {
-    return `Conditions not met yet — your acceptance rate is below ${minAcceptanceRate}%. Accept more of the jobs shown to you to get back on track.`
   }
   if (current.bonusCents > 0) {
     const earned = `Bonus earned so far: ${fmtCents(current.bonusCents)}. It will be credited to your wallet after the period ends.`
@@ -69,9 +66,6 @@ function lastPeriodLine(last) {
   }
   if (last.tierBonusCents > 0 && last.noShows > 0) {
     return `${head} · no bonus — there was a no-show.`
-  }
-  if (last.tierBonusCents > 0) {
-    return `${head} · no bonus — acceptance rate was below 90%.`
   }
   return `${head} · no bonus.`
 }
@@ -103,7 +97,6 @@ export default function PromotionCard() {
 
   const current = promo.current
   const last = promo.last
-  const minAcceptanceRate = promo.minAcceptanceRate ?? 90
   const tiers = current.tiers || promo.tiers || []
   const topTier = tiers.length ? tiers[tiers.length - 1] : null
   // Progress bar runs to the next tier, or full once the top tier is hit.
@@ -130,7 +123,7 @@ export default function PromotionCard() {
           </span>
         </div>
         <div className="text-xs opacity-80 mt-0.5">
-          Complete more orders to earn a bonus. Highest tier only.
+          Complete orders with 0 no-shows to earn the bonus. Highest tier only.
         </div>
       </div>
 
@@ -179,11 +172,8 @@ export default function PromotionCard() {
         {/* Conditions */}
         <div className="grid grid-cols-2 gap-2 text-sm">
           <div className="rounded-lg bg-gray-50 px-3 py-2">
-            <div className="text-xs text-gray-500">Acceptance rate</div>
-            <div className={`font-bold ${current.acceptanceRate >= minAcceptanceRate ? 'text-gray-900' : 'text-red-600'}`}>
-              {acceptanceDisplay}
-              <span className="text-xs font-normal text-gray-500"> (need {minAcceptanceRate}%+)</span>
-            </div>
+            <div className="text-xs text-gray-500">Acceptance rate (information only)</div>
+            <div className="font-bold text-gray-900">{acceptanceDisplay}</div>
           </div>
           <div className="rounded-lg bg-gray-50 px-3 py-2">
             <div className="text-xs text-gray-500">No-shows</div>
@@ -194,7 +184,7 @@ export default function PromotionCard() {
           </div>
         </div>
 
-        <div className="text-sm text-gray-700">{statusLine(current, minAcceptanceRate)}</div>
+        <div className="text-sm text-gray-700">{statusLine(current)}</div>
         <div className="text-xs text-gray-500">
           A no-show is a job you accepted and then cancelled. The bonus is credited to your
           wallet automatically after the period ends.
