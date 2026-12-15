@@ -1,18 +1,40 @@
-// Supabase PostgREST client. Publishable (anon) key ONLY, sent in the
-// `apikey` header — never in `Authorization` (a Publishable key sent as a
-// bearer token returns 401). Never accept, store, log or transmit a
-// service_role / Secret key here.
+// Supabase PostgREST client (server-side only). The Secret (service_role)
+// key is read ONLY from the SUPABASE_SECRET_KEY environment variable on
+// this Render server, so the delivery_* tables can stay locked behind
+// RLS with no anon policies. It must never reach the client/browser, be
+// pasted into any setup UI, be stored in the app store, or be logged.
+// Fallback (pre-lockdown / local dev): Publishable (anon) key from
+// SUPABASE_PUBLISHABLE_KEY env or the saved setup key. Key is sent in
+// the `apikey` header only — never in `Authorization` (the new
+// sb_secret_/sb_publishable_ keys are not bearer tokens).
 const store = require('./store');
 
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://odoayumfghogyxpruvzy.supabase.co';
 
-// Env var takes precedence over the saved key (deploy-time override).
+// Server-only Secret key first (Render env), then Publishable fallback.
 function getKey() {
-  return process.env.SUPABASE_PUBLISHABLE_KEY || store.get('supabase_publishable_key') || '';
+  return (process.env.SUPABASE_SECRET_KEY || '').trim()
+    || process.env.SUPABASE_PUBLISHABLE_KEY
+    || store.get('supabase_publishable_key')
+    || '';
 }
 
+function isSecretKey(key) {
+  if (!key || typeof key !== 'string') return false;
+  const k = key.trim();
+  if (k.startsWith('sb_secret_')) return true;
+  const parts = k.split('.');
+  if (parts.length === 3) {
+    try {
+      return JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')).role === 'service_role';
+    } catch (e) { return false; }
+  }
+  return false;
+}
+
+// Never expose even a hint of the Secret key in UI responses or logs.
 function keyHint(key) {
-  return key ? key.slice(-4) : '';
+  return key && !isSecretKey(key) ? key.slice(-4) : '';
 }
 
 // Refuse anything that looks like a Supabase Secret / service_role key.
@@ -21,7 +43,7 @@ function classifyKey(key) {
   if (!key || typeof key !== 'string') return { ok: false, reason: 'empty' };
   const k = key.trim();
   if (k.startsWith('sb_secret_')) {
-    return { ok: false, reason: 'secret', message: 'That looks like a Supabase Secret (service_role) key. This app must never hold a Secret key — it would bypass all database security. Please paste the Publishable key instead (it starts with sb_publishable_).' };
+    return { ok: false, reason: 'secret', message: 'That looks like a Supabase Secret (service_role) key. Never paste it here — it belongs only in the SUPABASE_SECRET_KEY environment variable on the Render server. Please paste the Publishable key instead (it starts with sb_publishable_).' };
   }
   if (k.startsWith('sb_publishable_')) return { ok: true, kind: 'publishable' };
   // Legacy JWT form: three base64url segments, payload contains role.
@@ -31,7 +53,7 @@ function classifyKey(key) {
       const payload = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8'));
       if (payload.role === 'anon') return { ok: true, kind: 'jwt-anon' };
       if (payload.role === 'service_role') {
-        return { ok: false, reason: 'secret', message: 'That is a Supabase service_role key. This app must never hold a service_role key — it would bypass all database security. Please paste the Publishable (anon) key instead.' };
+        return { ok: false, reason: 'secret', message: 'That is a Supabase service_role key. Never paste it here — it belongs only in the SUPABASE_SECRET_KEY environment variable on the Render server. Please paste the Publishable (anon) key instead.' };
       }
       return { ok: false, reason: 'role', message: 'That key is not a Publishable (anon) key for this project. Please paste the Publishable key from your Supabase project settings.' };
     } catch (e) {
@@ -98,7 +120,7 @@ async function probe(keyOverride) {
   }
 }
 
-// Upload raw bytes to a Storage bucket (proof-photos). The Publishable key
+// Upload raw bytes to a Storage bucket (proof-photos). The server key
 // goes in the `apikey` header only; `x-upsert: true` overwrites a previous
 // photo at the same path (re-takes). Returns the storage path.
 async function uploadObject(bucket, objectPath, bytes, contentType) {
