@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import PasswordField from './PasswordField'
 import AddressField from './AddressField'
 import { getSupabaseSettings, saveSupabaseKey } from './api'
@@ -201,8 +201,9 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
 // Sign-up — Lalamove-style stepped multi-section form:
 // 1 Personal details, 2 Vehicle, 3 Bank, 4 Password.
 // All fields start EMPTY with plain placeholders; never prefilled.
-// "Sign up with SingPass" honestly says real SingPass needs an official
-// integration not connected in this prototype — no fake SingPass login.
+// "Sign up with Singpass" goes to the server FAPI flow (/api/singpass/start);
+// on return (?singpass=1) the form is prefilled from Myinfo for the driver
+// to check before submitting. Manual sign-up remains available.
 // Optional subagent code (wrong code rejected by the server).
 // Sign-up logs straight in. Duplicate phone rejected with a plain message.
 // ---------------------------------------------------------------------------
@@ -237,7 +238,10 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
     password: '',
     confirmPassword: '',
   })
-  const [singpassNote, setSingpassNote] = useState(false)
+  const [singpassNote, setSingpassNote] = useState(() =>
+    new URLSearchParams(window.location.search).has('singpass_error')
+      ? 'Singpass sign-up did not complete. Please try again or sign up manually using the form above.'
+      : '')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -249,6 +253,33 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
         ? f.licences.filter((l) => l !== lic)
         : [...f.licences, lic],
     }))
+
+  // Prefill from Singpass Myinfo after returning from /api/singpass/start.
+  // Profile is handed over once by the server, then deleted there.
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search)
+    if (!params.has('singpass')) return
+    window.history.replaceState({}, '', window.location.pathname)
+    fetch('/api/singpass/profile', { credentials: 'same-origin' })
+      .then((r) => r.json())
+      .then((data) => {
+        if (!data.ok || !data.profile) throw new Error('no profile')
+        const p = data.profile
+        setForm((f) => ({
+          ...f,
+          fullName: p.fullName || f.fullName,
+          surname: p.surname || f.surname,
+          dateOfBirth: p.dateOfBirth || f.dateOfBirth,
+          email: p.email || f.email,
+          phone: p.phone || f.phone,
+          homeAddress: p.homeAddress || f.homeAddress,
+          postalCode: p.postalCode || f.postalCode,
+          nricId: p.nricId || f.nricId,
+        }))
+        setSingpassNote('Details filled from Singpass — please check them, then complete the rest of the form.')
+      })
+      .catch(() => setSingpassNote('Singpass details could not be loaded. Please sign up manually using the form above.'))
+  }, [])
 
   const validateStep = () => {
     if (step === 0) {
@@ -545,15 +576,14 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
             </button>
             <button
               type="button"
-              onClick={() => setSingpassNote((s) => !s)}
+              onClick={() => { window.location.href = '/api/singpass/start' }}
               className="w-full rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-semibold text-gray-700"
             >
-              Sign up with SingPass
+              Sign up with Singpass
             </button>
             {singpassNote && (
               <div className="rounded-lg bg-white/80 border border-gray-300 px-3 py-2 text-xs text-gray-700">
-                Real SingPass sign-up needs an official SingPass integration, which is not
-                connected in this prototype. Please sign up manually using the form above.
+                {singpassNote}
               </div>
             )}
           </div>

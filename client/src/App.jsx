@@ -139,7 +139,11 @@ export default function App() {
   const [booted, setBooted] = useState(false)
   const [bootError, setBootError] = useState('')
   const [settings, setSettings] = useState(null)
-  const [view, setView] = useState('login') // setup|settings|login|signup|forgot|pickup|record|wallet|mission|admin|profile|jobtypes|help|feedback
+  const [view, setView] = useState(() =>
+    new URLSearchParams(window.location.search).has('singpass') ||
+    new URLSearchParams(window.location.search).has('singpass_error')
+      ? 'signup'
+      : 'login') // setup|settings|login|signup|forgot|pickup|record|wallet|mission|admin|profile|jobtypes|help|feedback
   const [driver, setDriver] = useState(() => getStoredDriver())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [notice, setNotice] = useState('')
