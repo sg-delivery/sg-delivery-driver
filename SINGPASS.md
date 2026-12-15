@@ -1,8 +1,12 @@
 # Singpass Myinfo — SG Delivery Driver (staging)
 
 Driver sign-up identity verification only. Manual sign-up stays available.
-Applicant: EJ CAR LEASING PTE. LTD. Portal draft created in the Singpass
-Developer Portal (Staging), app name "SG Delivery Driver", industry Logistics.
+Applicant: EJ CAR LEASING PTE. LTD. Staging app created in the Singpass
+Developer Portal 2026-12-15, app name "SG Delivery Driver", industry
+Logistics, App ID/client_id `804WkGzukNEKoHCqTfwQSg57C5XNdih7` (public
+identifier; override with `SINGPASS_CLIENT_ID`). Approved scopes:
+NRIC/FIN, Principal Name, Date of Birth, Mobile Number, Email Address,
+Registered Address.
 
 ## Portal Step 2 values
 
@@ -60,31 +64,60 @@ public keys in the JWKS until in-flight tokens expire.
   No env keys → ephemeral staging keys generated in memory at startup.
   Invalid env config or private material in the public env → 503
   (fail closed, no ephemeral fallback).
-- `GET /api/singpass/callback` — placeholder page. Ignores and never logs
-  query parameters (codes/state), `no-store`, `no-referrer`, strict CSP.
+- `GET /api/singpass/start` — full FAPI 2.0 flow start: discovery
+  (staging issuer `https://stg-id.singpass.gov.sg/fapi`, cached 1h),
+  state/nonce/PKCE S256, ephemeral ES256 DPoP key per flow, PAR with
+  `private_key_jwt` client assertion (sig key, aud = issuer, exp ≤ 2 min)
+  + DPoP proof; scopes `openid uinfin name dob mobileno email regadd`;
+  sets httpOnly state cookie; redirects to Singpass authorization.
+- `GET /api/singpass/callback` — validates `iss`, one-time state + state
+  cookie, exchanges code at token endpoint (`private_key_jwt` + DPoP +
+  code_verifier), decrypts/verifies encrypted ID token (enc key,
+  iss/aud/exp/nonce, ES256 via issuer JWKS), calls Userinfo with
+  `Authorization: DPoP` + `ath`, decrypts/verifies `person_info`
+  (sub must match ID token), maps to sign-up prefill fields, stashes
+  server-side (10 min), redirects to `/?singpass=1`. Codes/tokens/NRIC
+  are never logged. DPoP-Nonce challenges are retried once.
+- `GET /api/singpass/profile` — one-time handoff of prefill fields
+  (fullName, surname, nricId, dateOfBirth, phone, email, homeAddress,
+  postalCode) via httpOnly cookie; deleted after first read.
+- Client: "Sign up with Singpass" button → `/api/singpass/start`; on
+  return the sign-up form is prefilled for the driver to check before
+  submitting. Manual sign-up unchanged.
 
-Tests: `npm test` (`server/singpass.test.js`, ephemeral keys only).
+Config env (all optional in staging): `SINGPASS_CLIENT_ID`,
+`SINGPASS_ISSUER`, `SINGPASS_REDIRECT_URI`, `SINGPASS_SCOPES`,
+`SINGPASS_PRIVATE_JWK`, `SINGPASS_PUBLIC_JWK`. Dependency: `jose`.
 
-## Remaining for full FAPI 2.0 integration
+Tests: `npm test` (`server/singpass.test.js` +
+`server/singpass-flow.test.js`, mocked discovery/PAR/token/userinfo with
+real JWE/JWS crypto; ephemeral keys only).
 
-1. Deploy this code; verify the live JWKS URL returns 200 with sig+enc
-   public keys and no `d` parameter (ephemeral staging keys are enough for
-   this; set env keys before production).
-2. Finish portal wizard: Step 3 data scopes (minimum: name, NRIC/FIN, DOB,
-   residential address, mobile, email — justify each), Step 4 review.
-   Get the staging `client_id`.
-3. Implement the flow server-side with a maintained OIDC/FAPI library
-   (e.g. `openid-client`): discovery (staging issuer
-   `https://stg-id.singpass.gov.sg/fapi`), Pushed Authorization Requests,
-   PKCE (S256), state + nonce, DPoP (ephemeral ES256 key per flow),
-   `private_key_jwt` client assertion signed with the sig key, token
-   exchange at the callback, decrypt/verify encrypted ID token and
-   Userinfo (`person_info`) with the enc key, validate iss/aud/exp/nonce.
-4. Show retrieved Myinfo data to the driver for checking before saving;
-   only save on submit; keep manual sign-up as the non-Singpass alternative.
-5. Fix database security (Supabase Auth / RLS) before any real NRIC data
+## Staging test with test personas
+
+1. Deploy this code (Render `sg-delivery-driver`); JWKS endpoint must be
+   live first so Singpass can fetch the current ephemeral public keys.
+   Note: ephemeral keys rotate on every restart/redeploy — Singpass may
+   cache the JWKS, so if PAR/token fails with a key error right after a
+   redeploy, wait/retry; set env keys to avoid this entirely.
+2. In the Singpass Developer Portal (Staging) app, create a staging test
+   account / test persona if none exists (App Management → Create Staging
+   Test Account), with data for the approved scopes.
+3. Open https://sg-delivery-driver.onrender.com, go to Driver sign up,
+   tap "Sign up with Singpass", log in with the test persona
+   (staging allows password-only LOA1 for test accounts), consent.
+4. You should land back on the sign-up form prefilled with the persona's
+   name/NRIC/DOB/mobile/email/address. Check, complete vehicle/bank/
+   password, submit. Manual sign-up still works without Singpass.
+
+## Remaining before production
+
+1. Deploy + staging test with test personas (above).
+2. Fix database security (Supabase Auth / RLS) before any real NRIC data
    is stored. Current tables have RLS off.
-6. User journey document + service agreement, production app submission
-   (approval up to ~2 weeks), production keys set via env vars
-   (`SINGPASS_PRIVATE_JWK` — ephemeral keys must not be used in
-   production), privacy policy update, Play listing/data-safety updates.
+3. User journey document + service agreement, production app submission
+   (approval up to ~2 weeks), production client_id/issuer via env,
+   production keys set via `SINGPASS_PRIVATE_JWK` (ephemeral keys must
+   not be used in production), privacy policy update, Play
+   listing/data-safety updates. Myinfo key principles: government fields
+   shown as received; mobile/email must stay editable.

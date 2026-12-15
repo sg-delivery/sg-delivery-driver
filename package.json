@@ -1,6 +1,7 @@
 {
   "dependencies": {
-    "express": "^5.3.0"
+    "express": "^5.3.0",
+    "jose": "^6.3.1"
   },
   "description": "Standalone SG Delivery Driver app \u2014 Express server + Vite/React client, Supabase backend.",
   "devDependencies": {
@@ -15,7 +16,7 @@
     "build": "npm --prefix client run build",
     "dev": "concurrently -k -n server,client \"node --watch server/index.js\" \"npm --prefix client run dev\"",
     "start": "node server/index.js",
-    "test": "node --test server/singpass.test.js"
+    "test": "node --test server/singpass.test.js server/singpass-flow.test.js"
   },
   "version": "1.0.0"
 }
