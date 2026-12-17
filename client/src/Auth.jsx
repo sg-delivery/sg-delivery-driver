@@ -34,6 +34,40 @@ export const secondaryBtn =
   'w-full rounded-lg border border-gray-300 bg-white py-3 text-base font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50'
 export const labelCls = 'block text-xs font-semibold text-gray-700 mb-1'
 
+// Official-style Singpass button (Singpass Button Design Specification,
+// white-with-outline default variant): white #FFFFFF background, grey
+// #AAABAD border, black #141414 label, Poppins/sans-serif bold 16px,
+// minimum 44px height on mobile, 16px horizontal padding, approved label
+// "Sign up with Singpass". No logo asset is bundled, so the wordmark is
+// set in bold text rather than a recreated logo image; swap in the
+// official Singpass button asset from the developer docs when available.
+export function SingpassButton({ onClick }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label="Sign up with Sing-pass"
+      className="w-full rounded-lg hover:bg-[#F5F5F7]"
+      style={{
+        minHeight: 44,
+        padding: '10px 16px',
+        backgroundColor: '#FFFFFF',
+        border: '1px solid #AAABAD',
+        color: '#141414',
+        fontFamily: "'Poppins', ui-sans-serif, system-ui, sans-serif",
+        fontWeight: 700,
+        fontSize: 16,
+        lineHeight: 1.25,
+      }}
+    >
+      Sign up with <span aria-hidden="true">Singpass</span>
+    </button>
+  )
+}
+
+const MYINFO_ERROR =
+  'We could not retrieve your Myinfo data. Please try again, or sign up manually using the form.'
+
 // ---------------------------------------------------------------------------
 // Sign-in presentation for the forgot-password and sign-up screens:
 // vertical gradient (deep navy #071426 at the top flowing into sky blue
@@ -238,10 +272,12 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
     password: '',
     confirmPassword: '',
   })
-  const [singpassNote, setSingpassNote] = useState(() =>
-    new URLSearchParams(window.location.search).has('singpass_error')
-      ? 'Singpass sign-up did not complete. Please try again or sign up manually using the form above.'
-      : '')
+  const [singpassNote, setSingpassNote] = useState('')
+  // True once Myinfo data has been retrieved and prefilled: the Myinfo
+  // identity fields then become read-only (see Step 1 fields below).
+  const [myinfoPrefilled, setMyinfoPrefilled] = useState(false)
+  const [singpassError, setSingpassError] = useState(() =>
+    new URLSearchParams(window.location.search).has('singpass_error'))
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
@@ -276,10 +312,16 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
           postalCode: p.postalCode || f.postalCode,
           nricId: p.nricId || f.nricId,
         }))
+        setMyinfoPrefilled(true)
         setSingpassNote('Details filled from Singpass — please check them, then complete the rest of the form.')
       })
-      .catch(() => setSingpassNote('Singpass details could not be loaded. Please sign up manually using the form above.'))
+      .catch(() => setSingpassError(true))
   }, [])
+
+  // Myinfo display rules after prefill: Principal Name, NRIC/FIN, Date of
+  // Birth and Registered Address are shown in full and read-only; Mobile
+  // Number and Email Address stay editable. Manual sign-up is unchanged.
+  const roCls = myinfoPrefilled ? `${inputCls} bg-gray-100` : inputCls
 
   const validateStep = () => {
     if (step === 0) {
@@ -361,6 +403,42 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
         <h1 className="text-2xl font-bold text-gray-900 mb-1">Driver sign up</h1>
         <p className="text-sm text-gray-700 mb-4">Become a delivery driver. It only takes a few minutes.</p>
 
+        {/* Landing: Singpass sign-up first, manual sign-up alternative
+            visible on the same page (matches the Myinfo user journey). */}
+        {!myinfoPrefilled && (
+          <div className="mb-4">
+            {!singpassError && (
+              <SingpassButton onClick={() => { window.location.href = '/api/singpass/start' }} />
+            )}
+            {singpassError ? (
+              <div className="rounded-lg bg-red-50 border border-red-200 px-3 py-3">
+                <p className="text-sm text-red-700">{MYINFO_ERROR}</p>
+                <div className="mt-3 space-y-2">
+                  <SingpassButton onClick={() => { window.location.href = '/api/singpass/start' }} />
+                  <button
+                    type="button"
+                    onClick={() => { setSingpassError(false); setStep(0) }}
+                    className={secondaryBtn}
+                  >
+                    Sign up manually
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="mt-4 flex items-center gap-3" aria-hidden="true">
+                <div className="h-px flex-1 bg-gray-300" />
+                <span className="text-xs font-semibold text-gray-600">or sign up manually</span>
+                <div className="h-px flex-1 bg-gray-300" />
+              </div>
+            )}
+          </div>
+        )}
+        {myinfoPrefilled && singpassNote && (
+          <div className="mb-4 rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-700">
+            {singpassNote}
+          </div>
+        )}
+
         {/* Stepper */}
         <div className="flex items-center gap-1 mb-5">
           {SIGNUP_STEPS.map((label, i) => (
@@ -387,12 +465,12 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
             <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className={labelCls}>Full name</label>
-                  <input type="text" value={form.fullName} onChange={(e) => set('fullName', e.target.value)} placeholder="Full name" autoComplete="name" className={inputCls} />
+                  <label className={labelCls}>Principal Name (full name)</label>
+                  <input type="text" value={form.fullName} onChange={(e) => set('fullName', e.target.value)} placeholder="Full name" autoComplete="name" readOnly={myinfoPrefilled} aria-readonly={myinfoPrefilled} className={roCls} />
                 </div>
                 <div>
                   <label className={labelCls}>Surname</label>
-                  <input type="text" value={form.surname} onChange={(e) => set('surname', e.target.value)} placeholder="Surname" autoComplete="family-name" className={inputCls} />
+                  <input type="text" value={form.surname} onChange={(e) => set('surname', e.target.value)} placeholder="Surname" autoComplete="family-name" readOnly={myinfoPrefilled} aria-readonly={myinfoPrefilled} className={roCls} />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -406,19 +484,19 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
                 </div>
                 <div>
                   <label className={labelCls}>Date of birth</label>
-                  <input type="date" value={form.dateOfBirth} onChange={(e) => set('dateOfBirth', e.target.value)} className={inputCls} />
+                  <input type="date" value={form.dateOfBirth} onChange={(e) => set('dateOfBirth', e.target.value)} readOnly={myinfoPrefilled} aria-readonly={myinfoPrefilled} className={roCls} />
                 </div>
               </div>
               <div>
-                <label className={labelCls}>Email</label>
+                <label className={labelCls}>Email Address</label>
                 <input type="email" value={form.email} onChange={(e) => set('email', e.target.value)} placeholder="Email" autoComplete="email" className={inputCls} />
               </div>
               <div>
-                <label className={labelCls}>Phone number</label>
+                <label className={labelCls}>Mobile Number</label>
                 <input type="tel" value={form.phone} onChange={(e) => set('phone', e.target.value)} placeholder="Phone number" autoComplete="tel" className={inputCls} />
               </div>
               <AddressField
-                label="Home address"
+                label="Registered Address (home address)"
                 value={{ address: form.homeAddress, lat: form.homeLat, lng: form.homeLng }}
                 onChange={(v) => {
                   set('homeAddress', v.address)
@@ -426,16 +504,17 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
                   set('homeLng', v.lng)
                 }}
                 placeholder="Home address"
+                disabled={myinfoPrefilled}
                 alwaysOfferTyped
               />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className={labelCls}>Postal code</label>
-                  <input type="text" inputMode="numeric" value={form.postalCode} onChange={(e) => set('postalCode', e.target.value)} placeholder="Postal code" autoComplete="postal-code" className={inputCls} />
+                  <input type="text" inputMode="numeric" value={form.postalCode} onChange={(e) => set('postalCode', e.target.value)} placeholder="Postal code" autoComplete="postal-code" readOnly={myinfoPrefilled} aria-readonly={myinfoPrefilled} className={roCls} />
                 </div>
                 <div>
-                  <label className={labelCls}>NRIC / ID</label>
-                  <input type="text" value={form.nricId} onChange={(e) => set('nricId', e.target.value)} placeholder="NRIC / ID number" className={inputCls} />
+                  <label className={labelCls}>NRIC / FIN</label>
+                  <input type="text" value={form.nricId} onChange={(e) => set('nricId', e.target.value)} placeholder="NRIC / ID number" readOnly={myinfoPrefilled} aria-readonly={myinfoPrefilled} className={roCls} />
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -574,18 +653,6 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
             <button type="button" onClick={onGoLogin} className="w-full py-2 text-sm font-medium text-brand-700">
               Back to log in
             </button>
-            <button
-              type="button"
-              onClick={() => { window.location.href = '/api/singpass/start' }}
-              className="w-full rounded-lg border border-gray-300 bg-white py-2.5 text-sm font-semibold text-gray-700"
-            >
-              Sign up with Singpass
-            </button>
-            {singpassNote && (
-              <div className="rounded-lg bg-white/80 border border-gray-300 px-3 py-2 text-xs text-gray-700">
-                {singpassNote}
-              </div>
-            )}
           </div>
         </form>
       </div>
