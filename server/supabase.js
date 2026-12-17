@@ -152,9 +152,140 @@ async function uploadObject(bucket, objectPath, bytes, contentType) {
   return objectPath;
 }
 
+// --- Proof-photo URLs: signed, short-lived, server-side only -------------
+// The proof-photos bucket is going private. Clients must never receive a
+// permanent public URL: this server (which holds the Secret key in its
+// Render environment) asks Supabase Storage to sign each photo path for
+// 1 hour and hands the client only that expiring URL. Signing is cached
+// per path until 5 minutes before expiry, identical in-flight requests
+// share one sign call, and at most 10 sign calls run at once, so a list
+// of orders does not become a storm of Storage requests. If signing
+// fails for any reason (no key yet, Storage unreachable, old publishable
+// key after the bucket flip) we fall back to the old public URL for
+// 60 seconds at a time — while the bucket is still public nothing
+// breaks, and once it is private a working Secret key signs normally.
+const SIGNED_PHOTO_TTL_SECONDS = 3600;
+const SIGNED_PHOTO_REFRESH_BEFORE_MS = 5 * 60 * 1000;
+const SIGNED_PHOTO_FALLBACK_CACHE_MS = 60 * 1000;
+const SIGNED_PHOTO_MAX_CONCURRENT = 10;
+const signedPhotoCache = new Map(); // path -> { url, usableUntil }
+const signedPhotoInFlight = new Map(); // path -> Promise<string>
+let signedPhotoActive = 0;
+const signedPhotoWaiters = [];
+
+function acquireSignSlot() {
+  if (signedPhotoActive < SIGNED_PHOTO_MAX_CONCURRENT) {
+    signedPhotoActive += 1;
+    return Promise.resolve();
+  }
+  return new Promise((resolve) => signedPhotoWaiters.push(resolve));
+}
+
+function releaseSignSlot() {
+  const next = signedPhotoWaiters.shift();
+  if (next) next(); // hand the slot straight to the next waiter
+  else signedPhotoActive -= 1;
+}
+
+// Stored values are normally bare paths ("pickup-photo/order-12.jpg"),
+// but legacy rows may hold a full public/signed/authenticated URL for
+// the same bucket — pull the path back out so it can be re-signed.
+function proofPhotoPath(value) {
+  if (!value) return null;
+  const s = String(value).trim();
+  if (!s) return null;
+  const m = s.match(/\/storage\/v1\/object\/(?:public|sign|authenticated)\/proof-photos\/([^?#]+)/);
+  if (m) {
+    try { return decodeURIComponent(m[1]); } catch (e) { return m[1]; }
+  }
+  if (/^https?:\/\//i.test(s)) return null; // some other host: not ours to sign
+  return s.replace(/^\/+/, '');
+}
+
+function encodePhotoPath(path) {
+  return path.split('/').map(encodeURIComponent).join('/');
+}
+
 function publicPhotoUrl(photoPath) {
   if (!photoPath) return null;
-  return `${SUPABASE_URL}/storage/v1/object/public/proof-photos/${photoPath}`;
+  const path = proofPhotoPath(photoPath);
+  if (!path) return String(photoPath); // external URL: leave as stored
+  return `${SUPABASE_URL}/storage/v1/object/public/proof-photos/${encodePhotoPath(path)}`;
+}
+
+async function requestSignedPhotoUrl(path) {
+  const key = getKey();
+  if (!key) throw new Error('No Supabase key is configured on this server.');
+  await acquireSignSlot();
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 5000);
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/storage/v1/object/sign/proof-photos/${encodePhotoPath(path)}`,
+      {
+        method: 'POST',
+        headers: {
+          apikey: key,
+          // Legacy JWT keys are bearer tokens; sb_secret_/sb_publishable_
+          // keys are not, so they travel in `apikey` only.
+          ...(key.split('.').length === 3 ? { Authorization: `Bearer ${key}` } : {}),
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ expiresIn: SIGNED_PHOTO_TTL_SECONDS }),
+        signal: ctl.signal,
+        redirect: 'manual',
+      },
+    );
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch (e) { data = null; }
+    if (!res.ok) throw new Error(`Storage sign failed (${res.status})`);
+    const signed = data && (data.signedURL || data.signedUrl || data.signed_url);
+    if (!signed || typeof signed !== 'string') throw new Error('Storage sign returned no URL.');
+    if (/^https?:\/\//i.test(signed)) return signed;
+    // Supabase returns a path like "/object/sign/proof-photos/...?token=…"
+    return `${SUPABASE_URL}/storage/v1${signed.startsWith('/') ? '' : '/'}${signed}`;
+  } finally {
+    clearTimeout(timer);
+    releaseSignSlot();
+  }
+}
+
+async function signedPhotoUrl(photoPath) {
+  if (!photoPath) return null;
+  const path = proofPhotoPath(photoPath);
+  if (!path) return String(photoPath); // external URL: leave as stored
+  const now = Date.now();
+  const cached = signedPhotoCache.get(path);
+  if (cached && cached.usableUntil > now) return cached.url;
+  const inFlight = signedPhotoInFlight.get(path);
+  if (inFlight) return inFlight;
+  const promise = (async () => {
+    try {
+      const url = await requestSignedPhotoUrl(path);
+      signedPhotoCache.set(path, {
+        url,
+        usableUntil: Date.now() + SIGNED_PHOTO_TTL_SECONDS * 1000 - SIGNED_PHOTO_REFRESH_BEFORE_MS,
+      });
+      return url;
+    } catch (e) {
+      // Never fail a page over a photo link: old public URL (works while
+      // the bucket is public), retried after a short pause.
+      const url = publicPhotoUrl(path);
+      signedPhotoCache.set(path, { url, usableUntil: Date.now() + SIGNED_PHOTO_FALLBACK_CACHE_MS });
+      return url;
+    } finally {
+      signedPhotoInFlight.delete(path);
+      if (signedPhotoCache.size > 1000) {
+        for (const k of signedPhotoCache.keys()) {
+          if (signedPhotoCache.size <= 1000) break;
+          signedPhotoCache.delete(k);
+        }
+      }
+    }
+  })();
+  signedPhotoInFlight.set(path, promise);
+  return promise;
 }
 
 module.exports = {
@@ -169,5 +300,6 @@ module.exports = {
   del,
   probe,
   publicPhotoUrl,
+  signedPhotoUrl,
   uploadObject,
 };

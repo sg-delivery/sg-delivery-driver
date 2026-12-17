@@ -122,14 +122,20 @@ async function resolveOrderId(orderId) {
   err('That order could not be found.');
 }
 
-function photoUrl(row, urlCol, pathCol, proofCol) {
-  if (row[urlCol]) return row[urlCol];
-  if (row[pathCol]) return sb.publicPhotoUrl(row[pathCol]);
-  if (row[proofCol]) return sb.publicPhotoUrl(row[proofCol]);
-  return null;
+// Signed, short-lived photo URL for the client (see supabase.js).
+// Path columns win over legacy stored URLs, which are re-signed from
+// their path when they point at our bucket.
+async function photoUrl(row, urlCol, pathCol, proofCol) {
+  const value = row[pathCol] || row[proofCol] || row[urlCol];
+  return value ? sb.signedPhotoUrl(value) : null;
 }
 
-function shapeOrder(row, rank) {
+async function shapeOrder(row, rank) {
+  const [pickupPhotoUrl, dropoffPhotoUrl, deliveryPhotoUrl] = await Promise.all([
+    photoUrl(row, 'pickup_photo_url', 'pickup_photo_path', 'proof_pickup_photo'),
+    photoUrl(row, 'dropoff_photo_url', 'dropoff_photo_path', 'proof_dropoff_photo'),
+    photoUrl(row, 'dropoff_photo_url', 'delivery_photo_path', 'proof_dropoff_photo'),
+  ]);
   const priceCents = row.price != null ? Math.round(Number(row.price) * 100) : null;
   const fareCents = row.fare_cents != null ? row.fare_cents : priceCents;
   const isCard = String(row.payment_method || '').toLowerCase() === 'card';
@@ -172,9 +178,9 @@ function shapeOrder(row, rank) {
     driverPhone: row.driver_phone,
     driverVehicle: row.driver_vehicle,
     driverPlate: row.driver_plate,
-    pickupPhotoUrl: photoUrl(row, 'pickup_photo_url', 'pickup_photo_path', 'proof_pickup_photo'),
-    dropoffPhotoUrl: photoUrl(row, 'dropoff_photo_url', 'dropoff_photo_path', 'proof_dropoff_photo'),
-    deliveryPhotoUrl: photoUrl(row, 'dropoff_photo_url', 'delivery_photo_path', 'proof_dropoff_photo'),
+    pickupPhotoUrl,
+    dropoffPhotoUrl,
+    deliveryPhotoUrl,
     pickupPhotoPath: row.pickup_photo_path,
     deliveryPhotoPath: row.delivery_photo_path,
     distanceKm: row.distance_km,
@@ -922,9 +928,9 @@ async function listOrders(body) {
     if (!gps) {
       distanceNotFiltered = true; // no GPS fix: do not filter by distance
     }
-    available = onRows
+    available = await Promise.all(onRows
       .filter((r) => jobPassesPrefs(r, prefs, distancePick, gps))
-      .map((r) => shapeOrder(r, rankMap.get(r.id)));
+      .map((r) => shapeOrder(r, rankMap.get(r.id))));
   }
 
   if (scope === 'all' || scope === 'mine' || scope === 'my' || scope === 'myjobs') {
@@ -934,7 +940,7 @@ async function listOrders(body) {
       order: 'created_at.desc',
       limit: String(limit),
     });
-    mine = (rows || []).map((r) => shapeOrder(r, rankMap.get(r.id)));
+    mine = await Promise.all((rows || []).map((r) => shapeOrder(r, rankMap.get(r.id))));
   }
 
   // One combined list, newest first, never the same job twice. The client
@@ -1013,7 +1019,7 @@ async function acceptOrder(body) {
     sgId: rank,
     sgNumber: sgNumber(rank),
     status: 'accepted',
-    order: shapeOrder(updated, rankMap.get(uuid) || rank),
+    order: await shapeOrder(updated, rankMap.get(uuid) || rank),
   };
 }
 
@@ -1068,7 +1074,7 @@ async function advanceOrder(body) {
     sgId: rank,
     sgNumber: sgNumber(rank),
     status: updated.status,
-    order: shapeOrder(updated, rankMap.get(uuid) || rank),
+    order: await shapeOrder(updated, rankMap.get(uuid) || rank),
   };
 }
 
@@ -1103,7 +1109,7 @@ async function uploadOrderPhoto(body, kind) {
     : `delivery-photo/order-${rank}.jpg`;
   await sb.uploadObject('proof-photos', objectPath, bytes, 'image/jpeg');
   // The live app stores the path only (pickup_photo_path /
-  // delivery_photo_path); the public URL is built from the path on read.
+  // delivery_photo_path); a signed URL is built from the path on read.
   // dropoff_photo_path is a second legacy column for the same delivery
   // photo and is left alone — the customer read path checks the delivery
   // column first.
@@ -1115,7 +1121,7 @@ async function uploadOrderPhoto(body, kind) {
     sgId: rank,
     sgNumber: sgNumber(rank),
     photoPath: objectPath,
-    photoUrl: sb.publicPhotoUrl(objectPath),
+    photoUrl: await sb.signedPhotoUrl(objectPath),
   };
 }
 
@@ -1152,7 +1158,7 @@ async function cancelDriverOrder(body) {
     sgId: rank,
     sgNumber: sgNumber(rank),
     status: 'cancelled',
-    order: shapeOrder(updated, rankMap.get(uuid) || rank),
+    order: await shapeOrder(updated, rankMap.get(uuid) || rank),
   };
 }
 
@@ -1441,7 +1447,7 @@ async function addErpCharge(body) {
     sgId: rank,
     sgNumber: sgNumber(rank),
     charge,
-    order: shapeOrder(updated, rankMap.get(uuid) || rank),
+    order: await shapeOrder(updated, rankMap.get(uuid) || rank),
   };
 }
 
@@ -1704,7 +1710,7 @@ async function findAdminConversation(driverId) {
   return rows && rows[0] ? rows[0] : null;
 }
 
-function shapeDriverAdminMessage(m) {
+async function shapeDriverAdminMessage(m) {
   // Driver-facing: assistant replies are PLAIN "Admin" — no AI label,
   // no mention that an AI answered.
   const sender = m.sender === 'participant' ? 'driver' : 'admin';
@@ -1714,7 +1720,7 @@ function shapeDriverAdminMessage(m) {
     body: m.body,
     createdAt: m.created_at,
     hasPhoto: Boolean(m.photo_path),
-    photoUrl: m.photo_path ? sb.publicPhotoUrl(m.photo_path) : '',
+    photoUrl: m.photo_path ? await sb.signedPhotoUrl(m.photo_path) : '',
   };
 }
 
@@ -1732,7 +1738,7 @@ async function getDriverAdminChat(body) {
   });
   return {
     conversationId: conv.id,
-    messages: (rows || []).map(shapeDriverAdminMessage),
+    messages: await Promise.all((rows || []).map(shapeDriverAdminMessage)),
     needsAdmin: conv.needs_admin,
     adminPresent: conv.admin_present,
     aiEnabled: store.get('ai_admin_replies_enabled') !== 'off',
@@ -1903,17 +1909,18 @@ async function uploadDriverAdminPhoto(body) {
     await sb.patch('delivery_admin_conversations', { needs_admin: true }, { id: `eq.${conv.id}` });
   }
   const msg = inserted && inserted[0] ? inserted[0] : null;
+  const signedPhotoUrl = await sb.signedPhotoUrl(objectPath);
   return {
     conversationId: conv.id,
     message: msg ? {
       id: msg.id,
       sender: 'participant',
       body: msg.body,
-      photoUrl: sb.publicPhotoUrl(objectPath),
+      photoUrl: signedPhotoUrl,
       createdAt: msg.created_at,
     } : null,
     photoPath: objectPath,
-    photoUrl: sb.publicPhotoUrl(objectPath),
+    photoUrl: signedPhotoUrl,
     reply,
     needsAdmin,
   };
