@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import PasswordField from './PasswordField'
+import { SignupDocumentFields } from './Documents'
 import AddressField from './AddressField'
 import { getSupabaseSettings, saveSupabaseKey } from './api'
 import { SG_BANKS, VEHICLES, normalizeLoginId, loginIdError } from './utils'
@@ -244,7 +245,7 @@ export function LoginScreen({ onLogin, onGoSignup, onGoForgot, notice }) {
 
 const LICENCES = ['Class 2', 'Class 2A', 'Class 2B', 'Class 3', 'Class 3A', 'Class 4', 'Class 5']
 
-const SIGNUP_STEPS = ['Personal details', 'Vehicle', 'Bank', 'Password']
+const SIGNUP_STEPS = ['Personal details', 'Vehicle', 'Bank', 'Documents', 'Password']
 
 export function SignupScreen({ onSignup, onGoLogin, notice }) {
   const [step, setStep] = useState(0)
@@ -272,6 +273,7 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
     password: '',
     confirmPassword: '',
   })
+  const [documents, setDocuments] = useState({})
   const [singpassNote, setSingpassNote] = useState('')
   // True once Myinfo data has been retrieved and prefilled: the Myinfo
   // identity fields then become read-only (see Step 1 fields below).
@@ -342,7 +344,7 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
       if (!form.bankName) return 'Choose your bank.'
       if (!form.bankAccountNumber.trim()) return 'Enter your bank account number.'
     }
-    if (step === 3) {
+    if (step === 4) {
       if (!form.password || form.password.length < 6) return 'Password must be at least 6 characters.'
       if (form.password !== form.confirmPassword) return 'Passwords do not match.'
     }
@@ -388,6 +390,7 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
         bankName: form.bankName,
         bankAccountNumber: form.bankAccountNumber.trim(),
         accountHolderName: form.accountHolderName.trim() || undefined,
+        documents,
         password: form.password,
       })
     } catch (err2) {
@@ -612,6 +615,10 @@ export function SignupScreen({ onSignup, onGoLogin, notice }) {
           )}
 
           {step === 3 && (
+            <SignupDocumentFields documents={documents} onChange={setDocuments} />
+          )}
+
+          {step === 4 && (
             <>
               <PasswordField
                 label="Password"

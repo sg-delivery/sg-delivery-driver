@@ -268,6 +268,9 @@ export const logoutDriver = (token) => apiCall('logoutDriver', { token })
 export const deleteDriverAccount = (token, password) =>
   apiCall('deleteDriverAccount', { token, password })
 export const getDriverProfile = (token) => apiCall('getDriverProfile', { token })
+export const listDriverDocuments = (token) => apiCall('listDriverDocuments', { token })
+export const uploadDriverDocument = (token, docType, payload) =>
+  apiCall('uploadDriverDocument', { token, docType, ...payload })
 export const saveDriverBank = (token, bankName, bankAccountNumber, accountHolderName) =>
   apiCall('saveDriverBank', { token, bankName, bankAccountNumber, accountHolderName })
 

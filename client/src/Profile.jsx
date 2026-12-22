@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { deleteDriverAccount, getSupabaseSettings, getToken, saveDriverBank } from './api'
 import PasswordField from './PasswordField'
+import { ProfileDocuments } from './Documents'
 import { ErrorBox, NoticeBox, inputCls, labelCls, primaryBtn } from './Auth'
 import { SG_BANKS, fmtCents, vehicleLabel } from './utils'
 
@@ -209,6 +210,9 @@ export default function Profile({ driver, onSignOut, onOpenAdminChat, onGoHelp, 
           </button>
         ))}
       </div>
+
+      {/* Documents — upload/replace; admin views them in Staff */}
+      <ProfileDocuments />
 
       {/* Driver details — view-only except bank details */}
       <div className="rounded-2xl bg-white border border-gray-200 p-4">

@@ -483,6 +483,9 @@ export default function App() {
     if (drv && drv.approved === false) {
       setNotice('Your account is waiting for approval from our staff. You\'ll be able to go on duty once approved.')
     }
+    if (data.documentWarnings && data.documentWarnings.length) {
+      setNotice(`Some documents did not upload — add them in Profile: ${data.documentWarnings.join(' ')}`)
+    }
   }
 
   const handleReset = async (loginId, newPassword) => {
