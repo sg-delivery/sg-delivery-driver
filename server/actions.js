@@ -502,6 +502,100 @@ async function generateReferralCode(fullName, surname) {
   return `${base}${Date.now().toString().slice(-6)}${Math.floor(Math.random() * 90 + 10)}`;
 }
 
+
+// --- Driver documents -------------------------------------------------------
+// Private bucket `driver-documents` (SQL:
+// supabase-schema-delivery-driver-documents.sql). Uploads go through this
+// server after the driver's own session check; only the storage path is
+// kept in delivery_driver_documents. The Staff server mints short-lived
+// signed URLs for the admin viewer. Drivers never receive a URL.
+const DRIVER_DOCUMENT_TYPES = {
+  profile_photo: 'Profile photo',
+  nric_front: 'NRIC / ID — front',
+  nric_back: 'NRIC / ID — back',
+  licence_front: 'Driving licence — front',
+  licence_back: 'Driving licence — back',
+  vehicle_insurance: 'Vehicle insurance',
+  vehicle_registration: 'Vehicle registration / log card',
+  vehicle_photo: 'Vehicle photo (plate visible)',
+};
+const DOCUMENT_SETUP_MESSAGE = 'Document upload is not set up yet. The admin must run supabase-schema-delivery-driver-documents.sql in Supabase first.';
+
+function isMissingDocumentsTable(e) {
+  return /delivery_driver_documents|driver-documents/i.test(String(e && e.message || ''));
+}
+
+function sniffDocumentMime(bytes) {
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'image/jpeg';
+  if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return 'image/png';
+  if (bytes.length > 12 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WEBP') return 'image/webp';
+  if (bytes.length > 5 && bytes.toString('ascii', 0, 5) === '%PDF-') return 'application/pdf';
+  return null;
+}
+
+async function storeDriverDocument(driverId, docType, payload) {
+  if (!DRIVER_DOCUMENT_TYPES[docType]) err('That document type is not recognised.');
+  const bytes = decodePhotoInput(payload && (payload.dataBase64 || payload.photoBase64 || payload));
+  if (!bytes) err('No file was received. Please choose the document again.');
+  if (bytes.length > 8 * 1024 * 1024) err('That file is too large (max 8 MB).');
+  const mimeType = sniffDocumentMime(bytes);
+  if (!mimeType) err('Please upload a photo (JPG/PNG) or a PDF.');
+  const ext = mimeType === 'application/pdf' ? 'pdf' : mimeType === 'image/png' ? 'png' : mimeType === 'image/webp' ? 'webp' : 'jpg';
+  const objectPath = `driver-${driverId}/${docType}.${ext}`;
+  try {
+    await sb.uploadObject('driver-documents', objectPath, bytes, mimeType);
+    const existing = await sb.get('delivery_driver_documents', {
+      select: 'id', driver_id: `eq.${driverId}`, doc_type: `eq.${docType}`, limit: '1',
+    });
+    const row = {
+      driver_id: driverId, doc_type: docType, storage_path: objectPath,
+      mime_type: mimeType, file_size: bytes.length, uploaded_at: new Date().toISOString(),
+    };
+    if (existing && existing.length) {
+      await sb.patch('delivery_driver_documents', row, { id: `eq.${existing[0].id}` });
+    } else {
+      await sb.post('delivery_driver_documents', row);
+    }
+  } catch (e) {
+    if (isMissingDocumentsTable(e) || /bucket/i.test(String(e.message || ''))) err(DOCUMENT_SETUP_MESSAGE, 503);
+    throw e;
+  }
+  return { type: docType, label: DRIVER_DOCUMENT_TYPES[docType], uploaded: true };
+}
+
+async function driverDocumentStatuses(driverId) {
+  let rows = [];
+  let setupRequired = false;
+  try {
+    rows = await sb.get('delivery_driver_documents', {
+      select: 'doc_type,uploaded_at', driver_id: `eq.${driverId}`, limit: '50',
+    }) || [];
+  } catch (e) {
+    if (!isMissingDocumentsTable(e)) throw e;
+    setupRequired = true;
+  }
+  const byType = new Map(rows.map((r) => [r.doc_type, r]));
+  return {
+    setupRequired,
+    documents: Object.entries(DRIVER_DOCUMENT_TYPES).map(([type, label]) => ({
+      type, label,
+      uploaded: byType.has(type),
+      uploadedAt: byType.get(type)?.uploaded_at || null,
+    })),
+  };
+}
+
+async function listDriverDocuments(body) {
+  const { driver } = await requireDriver(body);
+  return driverDocumentStatuses(driver.id);
+}
+
+async function uploadDriverDocument(body) {
+  const { driver } = await requireDriver(body);
+  await storeDriverDocument(driver.id, String(body.docType || ''), body);
+  return driverDocumentStatuses(driver.id);
+}
+
 async function registerDriver(body) {
   requireFields(body, ['fullName', 'phone', 'email', 'password', 'modeOfTransport']);
   if (String(body.password).length < 6) err('Your password must be at least 6 characters.');
@@ -587,7 +681,20 @@ async function registerDriver(body) {
   const created = inserted && inserted[0] ? inserted[0] : await auth.findDriverByLoginId(phone);
   if (!created) err('Your account could not be created. Please try again.');
   const { token } = await auth.createSession(created.id);
-  return { driver: auth.publicDriver(created), token };
+  // Documents picked at sign-up upload now that the account exists.
+  // A failed document never undoes the account — the driver is told
+  // which ones to add later in Profile, and the admin sees them missing.
+  const documentWarnings = [];
+  const docs = body.documents && typeof body.documents === 'object' ? body.documents : {};
+  for (const docType of Object.keys(DRIVER_DOCUMENT_TYPES)) {
+    if (!docs[docType]) continue;
+    try {
+      await storeDriverDocument(created.id, docType, docs[docType]);
+    } catch (e) {
+      documentWarnings.push(`${DRIVER_DOCUMENT_TYPES[docType]}: ${e.message}`);
+    }
+  }
+  return { driver: auth.publicDriver(created), token, documentWarnings };
 }
 
 async function resetDriverPassword(body) {
@@ -666,6 +773,7 @@ async function deleteDriverAccount(body) {
   }
   // Delete the driver's location rows.
   await sb.del('delivery_driver_locations', { driver_id: `eq.${driverLocationUuid(driver.id)}` });
+  // delivery_driver_documents rows cascade-delete with the driver row.
   await auth.deleteSessionsForAccount(driver.id);
   await sb.del('delivery_drivers', { id: `eq.${driver.id}` });
   return { deleted: true };
@@ -712,6 +820,7 @@ async function getDriverProfile(body) {
       createdAt: rest.created_at,
       updatedAt: rest.updated_at,
     },
+    ...(await driverDocumentStatuses(driver.id)),
   };
 }
 
@@ -2066,6 +2175,8 @@ const ACTIONS = {
   logoutDriver,
   deleteDriverAccount,
   getDriverProfile,
+  listDriverDocuments,
+  uploadDriverDocument,
   saveDriverBank,
   getSupabaseSettings,
   saveSupabaseKey,
