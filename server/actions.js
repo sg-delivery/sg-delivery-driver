@@ -98,6 +98,14 @@ async function resolveSgId(numericId) {
     order: 'created_at.asc,id.asc',
     limit: '10000',
   });
+  // The Driver client sends the order's real database id (shapeOrder.id),
+  // NOT its SG rank. Exact id must win: treating the id as a rank picks
+  // the wrong order whenever identity ids have gaps (deleted/failed
+  // rows), so Accept hit a different (often non-searching) order and
+  // failed with "no longer available". Rank lookup stays only as a
+  // fallback for callers that genuinely send an SG number.
+  const exactIdx = (rows || []).findIndex((r) => Number(r.id) === n);
+  if (exactIdx >= 0) return { uuid: rows[exactIdx].id, rank: exactIdx + 1 };
   const row = (rows || [])[n - 1];
   if (!row) err('That order could not be found.');
   return { uuid: row.id, rank: n };
