@@ -417,7 +417,7 @@ export default function Pickup({
   isApproved = true,
   isSuspended = false,
   suspendedReason = '',
-  hasActiveJob,
+  activeJobCount = 0,
   highlightJobId,
   onAccept,
   onRefresh,
@@ -425,6 +425,8 @@ export default function Pickup({
 }) {
   const [search, setSearch] = useState('')
   const [chip, setChip] = useState('all')
+  const maxActiveJobs = 3
+  const atJobLimit = activeJobCount >= maxActiveJobs
 
   const available = useMemo(
     () =>
@@ -564,10 +566,11 @@ export default function Pickup({
         </div>
       )}
 
-      {hasActiveJob && (
+      {activeJobCount > 0 && (
         <div className="rounded-lg bg-orange-50 border border-orange-200 px-3 py-2 text-sm text-orange-800">
-          You have a job in progress. Finish your current job first — you can accept another
-          job once it is complete. See My Jobs.
+          {atJobLimit
+            ? `You have ${activeJobCount}/${maxActiveJobs} active jobs — maximum reached. Finish or cancel one before accepting another. See My Jobs.`
+            : `You have ${activeJobCount}/${maxActiveJobs} active jobs. You can accept ${maxActiveJobs - activeJobCount} more. See My Jobs.`}
         </div>
       )}
 
@@ -629,9 +632,9 @@ export default function Pickup({
               key={o.id}
               order={o}
               gps={gps}
-              disabled={!onDuty || hasActiveJob}
+              disabled={!onDuty || atJobLimit}
               disabledReason={
-                !onDuty ? 'Go Online to accept' : hasActiveJob ? 'Finish your current job first' : 'Accept Job'
+                !onDuty ? 'Go Online to accept' : atJobLimit ? `Maximum ${maxActiveJobs} active jobs (${activeJobCount}/${maxActiveJobs})` : 'Accept Job'
               }
               onAccept={onAccept}
               highlighted={highlightJobId === o.id}

@@ -42,8 +42,8 @@ const FAQ = [
     a: 'Jobs only appear while you are On Duty, and only for vehicle types that are ON in My Job Types. Check the duty pill at the top of the screen and your job types. Jobs also need to be searching — taken jobs do not show in Pickup.',
   },
   {
-    q: 'What does "Finish your current job first" mean?',
-    a: 'You can only work one job at a time. Complete or cancel your ongoing job in Record → Ongoing before accepting another.',
+    q: 'How many jobs can I take at once?',
+    a: 'You can have up to 3 active jobs at once. Accepted, at-pickup and picked-up jobs count. Complete or cancel one in My Jobs before accepting a fourth.',
   },
   {
     q: 'How do I get paid?',

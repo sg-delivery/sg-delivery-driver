@@ -337,9 +337,10 @@ export default function App() {
 
   // A job in progress (accepted / arrived / picked_up). Defined here,
   // above the GPS loop, because the loop runs for a job even off duty.
-  const hasActiveJob = orders.some((o) =>
+  const activeJobCount = orders.filter((o) =>
     ['accepted', 'arrived', 'picked_up'].includes(o.status),
-  )
+  ).length
+  const hasActiveJob = activeJobCount > 0
 
   // ---- GPS sharing ----
   // Shares the driver's position while On Duty OR while a job is in
@@ -771,7 +772,7 @@ export default function App() {
         <div className="px-4 pt-2 max-w-2xl mx-auto w-full">
           {gpsSharing && gpsFailures < 3 && (
             <div className="rounded-lg bg-green-50 border border-green-200 px-3 py-1.5 text-xs text-green-700 font-semibold">
-              ● Sharing location{hasActiveJob ? ' — customer can track this job live' : ''}
+              ● Sharing location{hasActiveJob ? ' — customers can track active jobs live' : ''}
             </div>
           )}
           {gpsFailures >= 3 && (
@@ -799,7 +800,7 @@ export default function App() {
             isApproved={isApproved}
             isSuspended={isSuspended}
             suspendedReason={driver?.suspendedReason || ''}
-            hasActiveJob={hasActiveJob}
+            activeJobCount={activeJobCount}
             highlightJobId={highlightJobId}
             onAccept={handleAccept}
             onRefresh={refreshOrders}

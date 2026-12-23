@@ -688,9 +688,13 @@ export default function Record({ orders, onChanged, acceptedBanner, highlightJob
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const ongoing = (orders || []).filter((o) =>
-    ['accepted', 'arrived', 'picked_up'].includes(o.status),
-  )
+  const stageRank = { picked_up: 0, arrived: 1, accepted: 2 }
+  const ongoing = (orders || [])
+    .filter((o) => ['accepted', 'arrived', 'picked_up'].includes(o.status))
+    .sort((a, b) =>
+      (stageRank[a.status] - stageRank[b.status]) ||
+      String(a.acceptedAt || a.createdAt || '').localeCompare(String(b.acceptedAt || b.createdAt || '')),
+    )
   const completed = (orders || []).filter((o) => o.status === 'delivered')
   const canceled = (orders || []).filter((o) => o.status === 'cancelled')
 
@@ -716,7 +720,7 @@ export default function Record({ orders, onChanged, acceptedBanner, highlightJob
 
       <div className="grid grid-cols-3 gap-1 rounded-xl bg-gray-200 p-1">
         {[
-          { key: 'ongoing', label: `Ongoing (${ongoing.length})` },
+          { key: 'ongoing', label: `Ongoing (${ongoing.length}/3)` },
           { key: 'completed', label: `Completed (${completed.length})` },
           { key: 'canceled', label: `Canceled (${canceled.length})` },
         ].map((t) => (

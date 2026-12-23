@@ -92,6 +92,8 @@ export function normOrder(o) {
     sgNumber: normSgNumber(o),
     status,
     createdAt: o.created_at ?? o.createdAt ?? '',
+    acceptedAt: o.accepted_at ?? o.acceptedAt ?? '',
+    pickedUpAt: o.picked_up_at ?? o.pickedUpAt ?? '',
     pickupAt: o.pickup_at ?? o.pickupAt ?? o.scheduled_at ?? o.scheduledAt ?? '',
     scheduledAt: o.scheduled_at ?? o.scheduledAt ?? '',
     pickupAddress,
