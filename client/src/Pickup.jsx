@@ -290,7 +290,7 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
           <div>
             <div className="text-xs font-semibold text-gray-500">Pickup</div>
             <a
-              href={googleMapsDirUrl(order.pickupAddress)}
+              href={googleMapsDirUrl(order.pickupAddress, order.pickupLat, order.pickupLng)}
               target="_blank"
               rel="noreferrer"
               className="text-amber-800 underline"
@@ -301,7 +301,7 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
           <div>
             <div className="text-xs font-semibold text-gray-500">Drop-off</div>
             <a
-              href={googleMapsDirUrl(order.dropoffAddress)}
+              href={googleMapsDirUrl(order.dropoffAddress, order.dropoffLat, order.dropoffLng)}
               target="_blank"
               rel="noreferrer"
               className="text-amber-800 underline"

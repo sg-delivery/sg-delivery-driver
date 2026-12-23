@@ -1,4 +1,4 @@
-import { distanceKm, fmtCents, googleMapsDirUrl, vehicleLabel } from './utils'
+import { distanceKm, fmtCents, googleMapsDirUrl, vehicleLabel, wazeDirUrl } from './utils'
 
 // Optimize tab (2026-12-23, Jayson screenshot): the current job's
 // route in order — pickup first, then drop-off (and any stops) —
@@ -44,6 +44,8 @@ export default function Optimize({ orders, gps, onGoAvailable, onGoMyJobs }) {
       key: 'pickup',
       label: '1 · Pickup',
       address: active.pickupAddress,
+      lat: active.pickupLat,
+      lng: active.pickupLng,
       done: pickedUp,
       next: !pickedUp,
       sub: [
@@ -57,6 +59,8 @@ export default function Optimize({ orders, gps, onGoAvailable, onGoMyJobs }) {
       key: `stop-${i}`,
       label: `${i + 2} · Stop`,
       address: s.address,
+      lat: s.lat ?? s.latitude ?? null,
+      lng: s.lng ?? s.longitude ?? null,
       done: false,
       next: false,
       sub: s.unit || '',
@@ -65,6 +69,8 @@ export default function Optimize({ orders, gps, onGoAvailable, onGoMyJobs }) {
       key: 'dropoff',
       label: `${stops.length + 2} · Drop-off`,
       address: active.dropoffAddress,
+      lat: active.dropoffLat,
+      lng: active.dropoffLng,
       done: false,
       next: pickedUp,
       sub: [
@@ -117,12 +123,20 @@ export default function Optimize({ orders, gps, onGoAvailable, onGoMyJobs }) {
                   {leg.next ? ' — next' : ''}
                 </span>
                 <a
-                  href={googleMapsDirUrl(leg.address)}
+                  href={googleMapsDirUrl(leg.address, leg.lat, leg.lng)}
                   target="_blank"
                   rel="noreferrer"
                   className="shrink-0 rounded-lg bg-gray-900 px-3 py-1.5 text-xs font-bold text-white"
                 >
-                  🧭 Directions
+                  🧭 Google Maps
+                </a>
+                <a
+                  href={wazeDirUrl(leg.address, leg.lat, leg.lng)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="shrink-0 rounded-lg bg-sky-500 px-3 py-1.5 text-xs font-bold text-white"
+                >
+                  Waze
                 </a>
               </div>
               <div className="text-[15px] font-semibold text-gray-900 break-words mt-1">

@@ -134,8 +134,41 @@ export function distanceKm(lat1, lng1, lat2, lng2) {
   return 2 * R * Math.asin(Math.sqrt(a))
 }
 
-export function googleMapsDirUrl(address) {
-  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(address || '')}`
+// GPS directions (2026-12-23 fix): coordinates first — the booking's
+// exact pickup/drop-off pin — because a typed address with level/unit
+// can send Google Maps to the wrong place or nowhere. Address fallback
+// gets ", Singapore" so it cannot match another country. These are
+// plain https links: the Android wrapper intercepts google.com/maps
+// and waze.com and opens the real Maps/Waze app externally (loading
+// them inside the WebView failed with the "No connection" screen).
+function validCoord(lat, lng) {
+  const la = Number(lat)
+  const ln = Number(lng)
+  return (
+    lat !== null && lat !== undefined && lat !== '' &&
+    lng !== null && lng !== undefined && lng !== '' &&
+    Number.isFinite(la) && Number.isFinite(ln) &&
+    la >= -90 && la <= 90 && ln >= -180 && ln <= 180 &&
+    !(la === 0 && ln === 0)
+  )
+}
+
+function destText(address) {
+  const a = String(address || '').trim()
+  if (!a) return 'Singapore'
+  return /singapore/i.test(a) ? a : `${a}, Singapore`
+}
+
+export function googleMapsDirUrl(address, lat, lng) {
+  const dest = validCoord(lat, lng) ? `${Number(lat)},${Number(lng)}` : destText(address)
+  return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`
+}
+
+export function wazeDirUrl(address, lat, lng) {
+  if (validCoord(lat, lng)) {
+    return `https://waze.com/ul?ll=${Number(lat)},${Number(lng)}&navigate=yes`
+  }
+  return `https://waze.com/ul?q=${encodeURIComponent(destText(address))}&navigate=yes`
 }
 
 // 2026 CPF Board Platform Workers Act worker rates by age band

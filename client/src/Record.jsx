@@ -14,6 +14,7 @@ import {
   fmtCents,
   formatDateTime,
   googleMapsDirUrl,
+  wazeDirUrl,
   statusLabel,
   vehicleLabel,
 } from './utils'
@@ -376,7 +377,7 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
       {/* Pickup / drop-off rows — each tappable to open Google Maps directions */}
       <div className="mt-3 space-y-2">
         <a
-          href={googleMapsDirUrl(pickupAddr)}
+          href={googleMapsDirUrl(order.pickupAddress, order.pickupLat, order.pickupLng)}
           target="_blank"
           rel="noreferrer"
           className="block rounded-xl border border-gray-200 px-3 py-2.5"
@@ -387,7 +388,7 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
           </div>
         </a>
         <a
-          href={googleMapsDirUrl(dropoffAddr)}
+          href={googleMapsDirUrl(order.dropoffAddress, order.dropoffLat, order.dropoffLng)}
           target="_blank"
           rel="noreferrer"
           className="block rounded-xl border border-gray-200 px-3 py-2.5"
@@ -418,14 +419,36 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
         )}
       </div>
 
-      <a
-        href={googleMapsDirUrl(dropoffAddr)}
-        target="_blank"
-        rel="noreferrer"
-        className="mt-2 block rounded-lg bg-gray-900 py-2.5 text-center text-sm font-semibold text-white"
-      >
-        Navigate in Google Maps
-      </a>
+      {/* GPS to the NEXT place: pickup until picked up, then drop-off.
+          (Before, this always pointed at drop-off, so "GPS to pickup"
+          never existed.) Coordinates first; wrapper opens Maps/Waze
+          externally. */}
+      <div className="mt-2 grid grid-cols-2 gap-2">
+        <a
+          href={
+            isPickedUp
+              ? googleMapsDirUrl(order.dropoffAddress, order.dropoffLat, order.dropoffLng)
+              : googleMapsDirUrl(order.pickupAddress, order.pickupLat, order.pickupLng)
+          }
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-lg bg-gray-900 py-2.5 text-center text-sm font-semibold text-white"
+        >
+          🧭 GPS to {isPickedUp ? 'drop-off' : 'pickup'} · Google Maps
+        </a>
+        <a
+          href={
+            isPickedUp
+              ? wazeDirUrl(order.dropoffAddress, order.dropoffLat, order.dropoffLng)
+              : wazeDirUrl(order.pickupAddress, order.pickupLat, order.pickupLng)
+          }
+          target="_blank"
+          rel="noreferrer"
+          className="rounded-lg bg-sky-500 py-2.5 text-center text-sm font-semibold text-white"
+        >
+          🧭 GPS to {isPickedUp ? 'drop-off' : 'pickup'} · Waze
+        </a>
+      </div>
 
       {/* Photos taken so far — stay visible after the stage moves on */}
       {(order.pickupPhotoUrl || order.dropoffPhotoUrl) && (
