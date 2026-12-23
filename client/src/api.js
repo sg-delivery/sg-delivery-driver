@@ -124,6 +124,7 @@ export function normOrder(o) {
     cancelledBy: o.cancelled_by ?? o.cancelledBy ?? '',
     cancelReason: o.cancel_reason ?? o.cancelReason ?? '',
     itemDescription: o.item_description ?? o.itemDescription ?? '',
+    itemCategory: o.item_category ?? o.itemCategory ?? null,
     notes: o.notes ?? o.booking_notes ?? '',
     // Size / weight / time windows (2026-12-23): server shapeOrder sends
     // these camelCase; without pass-through here the Available Jobs card

@@ -242,6 +242,11 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
           {isPriority ? 'Priority' : speed === 'pooling' ? 'Pooling' : 'Regular'}
         </span>
         <span className="text-xs font-semibold text-gray-700">{vehicleLabel(order.vehicle)}</span>
+        {order.itemCategory && (
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${order.itemCategory === 'food' ? 'bg-green-100 text-green-700' : 'bg-gray-100 text-gray-600'}`}>
+            {order.itemCategory === 'food' ? '🍔 Food' : '📦 Non-Food'}
+          </span>
+        )}
         {stopCount > 0 && (
           <span className="text-xs text-gray-500">
             {stopCount} stop{stopCount > 1 ? 's' : ''}
@@ -359,11 +364,11 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
 // unchanged; search/chips only narrow or sort what is already shown.
 // ---------------------------------------------------------------------------
 
-function YellowHeader({ search, setSearch, chips, chip, setChip, onRefresh }) {
+function YellowHeader({ search, setSearch, chips, chip, setChip, onRefresh, title = 'Available Jobs' }) {
   return (
     <div className="-mx-4 -mt-4 bg-amber-400 px-4 pt-4 pb-0 shadow-sm">
       <div className="relative">
-        <h1 className="text-center text-xl font-bold text-gray-900">Available Jobs</h1>
+        <h1 className="text-center text-xl font-bold text-gray-900">{title}</h1>
         <button
           type="button"
           onClick={onRefresh}
@@ -416,6 +421,7 @@ export default function Pickup({
   highlightJobId,
   onAccept,
   onRefresh,
+  mode = 'available',
 }) {
   const [search, setSearch] = useState('')
   const [chip, setChip] = useState('all')
@@ -439,6 +445,8 @@ export default function Pickup({
     return [
       { key: 'all', label: 'All' },
       { key: 'high', label: 'High $$' },
+      { key: 'non_food', label: 'Non-Food' },
+      { key: 'food', label: 'Food' },
       ...vehicles.map((v) => ({ key: `veh:${v}`, label: vehicleLabel(v) })),
     ]
   }, [available])
@@ -449,6 +457,11 @@ export default function Pickup({
       const v = chip.slice(4)
       list = list.filter((o) => o.vehicle === v)
     }
+    // Food / Non-Food (2026-12-23): category chosen at booking.
+    // Orders booked before the category existed have none and count
+    // as Non-Food (the booking default), so they never vanish.
+    if (chip === 'food') list = list.filter((o) => o.itemCategory === 'food')
+    if (chip === 'non_food') list = list.filter((o) => o.itemCategory !== 'food')
     const q = search.trim().toLowerCase()
     if (q) {
       list = list.filter((o) =>
@@ -469,15 +482,15 @@ export default function Pickup({
           .includes(q),
       )
     }
-    if (chip === 'high') {
+    if (chip === 'high' || mode === 'recommend') {
       list = [...list].sort((a, b) => (b.fareCents || 0) - (a.fareCents || 0))
     }
     return list
-  }, [available, chip, search])
+  }, [available, chip, search, mode])
 
   // Group by pickup day, keeping the list order inside each day.
   const groups = useMemo(() => {
-    if (chip === 'high') return [{ label: 'High $$ first', jobs: shown }]
+    if (chip === 'high' || mode === 'recommend') return [{ label: mode === 'recommend' ? '⭐ Recommended — highest fare first' : 'High $$ first', jobs: shown }]
     const out = []
     const byDay = new Map()
     for (const o of shown) {
@@ -490,7 +503,7 @@ export default function Pickup({
       byDay.get(label).jobs.push(o)
     }
     return out
-  }, [shown, chip])
+  }, [shown, chip, mode])
 
   const header = (
     <YellowHeader
@@ -500,6 +513,7 @@ export default function Pickup({
       chip={chip}
       setChip={setChip}
       onRefresh={onRefresh}
+      title={mode === 'recommend' ? 'Recommend' : 'Available Jobs'}
     />
   )
 
@@ -553,7 +567,7 @@ export default function Pickup({
       {hasActiveJob && (
         <div className="rounded-lg bg-orange-50 border border-orange-200 px-3 py-2 text-sm text-orange-800">
           You have a job in progress. Finish your current job first — you can accept another
-          job once it is complete. See Record → Ongoing.
+          job once it is complete. See My Jobs.
         </div>
       )}
 

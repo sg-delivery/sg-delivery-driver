@@ -652,8 +652,8 @@ function PastOrderCard({ order }) {
 // Refreshes on open.
 // ---------------------------------------------------------------------------
 
-export default function Record({ orders, onChanged, acceptedBanner, highlightJobId, onOpenAdminChat, onRefresh }) {
-  const [tab, setTab] = useState('ongoing')
+export default function Record({ orders, onChanged, acceptedBanner, highlightJobId, onOpenAdminChat, onRefresh, initialTab = 'ongoing', title = 'My Jobs' }) {
+  const [tab, setTab] = useState(initialTab)
   const [localBanner, setLocalBanner] = useState(acceptedBanner || '')
 
   useEffect(() => {
@@ -676,7 +676,7 @@ export default function Record({ orders, onChanged, acceptedBanner, highlightJob
   return (
     <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold">Record</h1>
+        <h1 className="text-lg font-bold">{title}</h1>
         <button type="button" onClick={onRefresh} className="text-sm font-semibold text-brand-600">
           Refresh
         </button>

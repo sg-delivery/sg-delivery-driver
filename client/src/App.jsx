@@ -29,6 +29,7 @@ import DriverChat from './DriverChat'
 import RefreshButton from './RefreshButton.jsx'
 import Feedback from './Feedback'
 import Pickup from './Pickup'
+import Optimize from './Optimize'
 import Record from './Record'
 import Wallet from './Wallet'
 import Profile from './Profile'
@@ -577,7 +578,7 @@ export default function App() {
     setAcceptedBanner(`Job ${order.sgNumber || `#${order.id}`} accepted`)
     setHighlightJobId(order.id)
     setNewJob(null)
-    setView('record')
+    setView('myjobs')
     return { ok: true }
   }
 
@@ -667,8 +668,11 @@ export default function App() {
   }
 
   const sidebarItems = [
-    { key: 'pickup', label: 'Pickup' },
-    { key: 'record', label: 'Record' },
+    { key: 'pickup', label: 'Available' },
+    { key: 'myjobs', label: 'My Jobs' },
+    { key: 'recommend', label: 'Recommend' },
+    { key: 'optimize', label: 'Optimize' },
+    { key: 'history', label: 'History' },
     { key: 'wallet', label: 'Wallet' },
     { key: 'mission', label: 'Mission' },
     { key: 'admin', label: 'Admin' },
@@ -780,8 +784,10 @@ export default function App() {
       )}
 
       <main className="flex-1 min-h-0">
-        {view === 'pickup' && (
+        {(view === 'pickup' || view === 'recommend') && (
           <Pickup
+            key={view}
+            mode={view === 'recommend' ? 'recommend' : 'available'}
             orders={orders}
             enabledJobTypes={enabledJobTypes}
             preferences={preferences}
@@ -799,8 +805,11 @@ export default function App() {
             onRefresh={refreshOrders}
           />
         )}
-        {view === 'record' && (
+        {(view === 'myjobs' || view === 'history') && (
           <Record
+            key={view}
+            initialTab={view === 'history' ? 'completed' : 'ongoing'}
+            title={view === 'history' ? 'History' : 'My Jobs'}
             orders={orders}
             onChanged={refreshOrders}
             acceptedBanner={acceptedBanner}
@@ -808,6 +817,9 @@ export default function App() {
             onOpenAdminChat={openAdminChat}
             onRefresh={refreshOrders}
           />
+        )}
+        {view === 'optimize' && (
+          <Optimize orders={orders} gps={gps} onGoAvailable={() => goView('pickup')} onGoMyJobs={() => goView('myjobs')} />
         )}
         {view === 'wallet' && (
           <Wallet driver={driver} onDriverChanged={loadDriverData} />
@@ -940,24 +952,28 @@ export default function App() {
         />
       )}
 
-      {/* Bottom bar — only Pickup, Record, Wallet, Admin */}
+      {/* Bottom bar — Available / My Jobs / Recommend / Optimize /
+          History (Jayson screenshot 2026-12-23). Wallet, Admin and
+          Profile stay in the ≡ menu. */}
       <nav className="fixed bottom-0 left-0 right-0 bg-white border-t border-gray-200 z-20">
-        <div className="max-w-2xl mx-auto grid grid-cols-4">
+        <div className="max-w-2xl mx-auto grid grid-cols-5">
           {[
-            { key: 'pickup', label: 'Pickup' },
-            { key: 'record', label: 'Record' },
-            { key: 'wallet', label: 'Wallet' },
-            { key: 'admin', label: 'Admin' },
+            { key: 'pickup', label: 'Available', icon: '☰' },
+            { key: 'myjobs', label: 'My Jobs', icon: '💼' },
+            { key: 'recommend', label: 'Recommend', icon: '⭐' },
+            { key: 'optimize', label: 'Optimize', icon: '📍' },
+            { key: 'history', label: 'History', icon: '🕐' },
           ].map((t) => (
             <button
               key={t.key}
               type="button"
               onClick={() => goView(t.key)}
               disabled={chatLocked}
-              className={`py-3.5 text-sm font-semibold disabled:opacity-40 ${
-                view === t.key ? 'text-brand-600' : 'text-gray-500'
+              className={`py-2 text-[11px] font-semibold disabled:opacity-40 ${
+                view === t.key ? 'text-gray-900' : 'text-gray-500'
               }`}
             >
+              <span className={`block text-lg leading-tight ${t.key === 'recommend' ? 'text-base' : ''}`}>{t.icon}</span>
               {t.label}
             </button>
           ))}
