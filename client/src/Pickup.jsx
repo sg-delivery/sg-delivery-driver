@@ -133,6 +133,23 @@ function isTodaySg(d) {
   return fmt(d) === fmt(new Date())
 }
 
+
+function fmtWindow(start, end) {
+  if (!start || !end) return ''
+  const a = new Date(start); const b = new Date(end)
+  if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return ''
+  return `${fmtTime(a)}-${fmtTime(b)}`
+}
+function fmtNum(v) { if (v === null || v === undefined || v === '') return ''; const n = Number(v); return Number.isFinite(n) && n > 0 ? String(n).replace(/\.0+$/, '') : '' }
+function sizeWeightLine(order) {
+  const dims = [order.itemLengthCm, order.itemWidthCm, order.itemHeightCm].map(fmtNum)
+  const parts = []
+  if (dims.every(Boolean)) parts.push(`${dims.join(' × ')} cm (L×W×H)`)
+  else if (dims.some(Boolean)) parts.push(dims.map((d,i)=>d?`${['L','W','H'][i]} ${d} cm`:'').filter(Boolean).join(' · '))
+  if (fmtNum(order.itemWeightKg)) parts.push(`max ${fmtNum(order.itemWeightKg)}kg`)
+  return parts.join(' & ')
+}
+
 function AddressRow({ tone, day, right, address, sub }) {
   return (
     <div className="flex">
@@ -166,7 +183,10 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
   const scheduled = Boolean(order.scheduledAt || order.pickupAt)
   const item = String(order.itemDescription || '').trim()
   const notes = String(order.notes || '').trim()
-  const itemLine = [item && item !== 'Parcel' ? item : '', notes].filter(Boolean).join(' · ')
+  const sizeWeight = sizeWeightLine(order)
+  const itemLine = [item && item !== 'Parcel' ? item : '', sizeWeight, notes].filter(Boolean).join(' · ')
+  const pickupWindow = fmtWindow(order.pickupWindowStart, order.pickupWindowEnd)
+  const deliveryWindow = fmtWindow(order.deliveryWindowStart, order.deliveryWindowEnd)
   const payLabel =
     order.paymentMethod === 'Card'
       ? 'CARD'
@@ -208,7 +228,7 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
         <AddressRow
           tone="pickup"
           day={fmtDay(when)}
-          right={scheduled ? fmtTime(when) : 'Immediate'}
+          right={pickupWindow || (scheduled ? fmtTime(when) : 'Immediate')}
           address={order.pickupAddress}
           sub={pickupDist !== null ? `~${pickupDist.toFixed(1)} km to pickup` : ''}
         />
@@ -216,9 +236,10 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
           tone="dropoff"
           day={fmtDay(when)}
           right={
-            order.distanceKm !== null && order.distanceKm !== undefined
+            deliveryWindow ||
+            (order.distanceKm !== null && order.distanceKm !== undefined
               ? `${Number(order.distanceKm).toFixed(1)} km total`
-              : ''
+              : '')
           }
           address={order.dropoffAddress}
           sub={itemLine}
@@ -263,6 +284,9 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
             <div>Sender: <span className="font-semibold text-gray-900">{order.senderName || '—'}</span></div>
             <div>Recipient: <span className="font-semibold text-gray-900">{order.recipientName || '—'}</span></div>
             {item && <div>Item: <span className="font-semibold text-gray-900">{item}</span></div>}
+            {sizeWeight && <div>Size / weight: <span className="font-semibold text-gray-900">{sizeWeight}</span></div>}
+            {pickupWindow && <div>Pickup window: <span className="font-semibold text-gray-900">{pickupWindow}</span></div>}
+            {deliveryWindow && <div>Delivery window: <span className="font-semibold text-gray-900">{deliveryWindow}</span></div>}
             {order.distanceKm !== null && order.distanceKm !== undefined && (
               <div>Distance: <span className="font-semibold text-gray-900">{Number(order.distanceKm).toFixed(1)} km</span></div>
             )}
@@ -399,6 +423,7 @@ export default function Pickup({
           o.sgNumber,
           vehicleLabel(o.vehicle),
           o.itemDescription,
+          sizeWeightLine(o),
           o.notes,
           shortArea(o.pickupAddress),
           shortArea(o.dropoffAddress),
