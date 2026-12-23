@@ -90,25 +90,59 @@ function sgNumber(n) {
   return `SG-${String(n).padStart(5, '0')}`;
 }
 
-async function resolveSgId(numericId) {
-  const n = parseInt(numericId, 10);
-  if (!Number.isFinite(n) || n < 1) err('That order number is not valid.');
+// Parse an SG display number ("SG-00027", "sg-27", 27, "27") to its
+// creation rank, or null when it is not one.
+function parseSgRank(value) {
+  if (value === undefined || value === null || value === '') return null;
+  const m = String(value).trim().match(/^(?:SG-)?0*(\d+)$/i);
+  if (!m) return null;
+  const n = parseInt(m[1], 10);
+  return Number.isFinite(n) && n >= 1 ? n : null;
+}
+
+// Resolve any order reference the client may send to {uuid, rank}.
+// SG-00027 (2026-12-23) failed Accept with "That order number is not
+// valid" because the old resolver only accepted a plain number and
+// parseInt() choked on the reference it actually received. The client
+// now sends id + sgId + sgNumber together (see api.js orderRef), and
+// this resolver accepts every shape, in order:
+//   1. exact database id — number, numeric string or uuid string,
+//      compared as text so bigint-as-string and uuid ids both match;
+//   2. SG display number / sgId — the creation rank (SG-00027 -> 27th
+//      order), which is what the driver sees on the card;
+//   3. legacy plain number treated as rank (old clients).
+// Exact id wins over rank: treating a database id as a rank picks the
+// wrong order whenever identity ids have gaps (deleted/failed rows).
+async function resolveOrderRef(ref) {
+  const body = ref && typeof ref === 'object' ? ref : { id: ref };
+  const rawId = body.id ?? body.orderId ?? body.order_id;
   const rows = await sb.get('delivery_orders', {
     select: 'id',
     order: 'created_at.asc,id.asc',
     limit: '10000',
   });
-  // The Driver client sends the order's real database id (shapeOrder.id),
-  // NOT its SG rank. Exact id must win: treating the id as a rank picks
-  // the wrong order whenever identity ids have gaps (deleted/failed
-  // rows), so Accept hit a different (often non-searching) order and
-  // failed with "no longer available". Rank lookup stays only as a
-  // fallback for callers that genuinely send an SG number.
-  const exactIdx = (rows || []).findIndex((r) => Number(r.id) === n);
-  if (exactIdx >= 0) return { uuid: rows[exactIdx].id, rank: exactIdx + 1 };
-  const row = (rows || [])[n - 1];
-  if (!row) err('That order could not be found.');
-  return { uuid: row.id, rank: n };
+  const list = rows || [];
+  if (rawId !== undefined && rawId !== null && String(rawId).trim() !== '') {
+    const rawText = String(rawId).trim();
+    const exactIdx = list.findIndex(
+      (r) => String(r.id) === rawText
+        || (/^\d+$/.test(rawText) && Number(r.id) === Number(rawText)),
+    );
+    if (exactIdx >= 0) return { uuid: list[exactIdx].id, rank: exactIdx + 1 };
+  }
+  const rank = parseSgRank(body.sgNumber ?? body.sg_number)
+    ?? parseSgRank(body.sgId ?? body.sg_id)
+    ?? (typeof rawId === 'string' && /^SG-/i.test(rawId.trim()) ? parseSgRank(rawId) : null);
+  if (rank !== null) {
+    const row = list[rank - 1];
+    if (!row) err('That order could not be found.');
+    return { uuid: row.id, rank };
+  }
+  const legacyRank = parseSgRank(rawId);
+  if (legacyRank !== null && list[legacyRank - 1]) {
+    return { uuid: list[legacyRank - 1].id, rank: legacyRank };
+  }
+  err('That order number is not valid.');
 }
 
 async function getOrderByUuid(uuid) {
@@ -117,17 +151,11 @@ async function getOrderByUuid(uuid) {
   return rows[0];
 }
 
-// Accept either an SG number (e.g. 12 / "12") or an order uuid.
+// Accept an SG number ("SG-00027" / 27 / "27"), a database id
+// (number, numeric string or uuid), or a full {id, sgId, sgNumber}
+// reference object from the client.
 async function resolveOrderId(orderId) {
-  const raw = String(orderId || '').trim();
-  if (!raw) err('That order could not be found.');
-  if (/^\d+$/.test(raw)) return resolveSgId(raw);
-  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(raw)) {
-    await getOrderByUuid(raw); // throws if missing
-    const rankMap = await orderIdRank();
-    return { uuid: raw, rank: rankMap.get(raw) || null };
-  }
-  err('That order could not be found.');
+  return resolveOrderRef(orderId);
 }
 
 // Signed, short-lived photo URL for the client (see supabase.js).
@@ -1113,7 +1141,7 @@ async function acceptOrder(body) {
   const { driver } = await requireDriver(body);
   requireApproved(driver);
   requireNotSuspended(driver);
-  const { uuid, rank } = await resolveSgId(body.id);
+  const { uuid, rank } = await resolveOrderRef(body);
   const order = await getOrderByUuid(uuid);
   // ONE-JOB-AT-A-TIME GUARD (server-side, mandatory).
   const busy = await driverInProgressJob(driver.phone);
@@ -1153,7 +1181,7 @@ async function acceptOrder(body) {
 
 async function advanceOrder(body) {
   const { driver } = await requireDriver(body);
-  const { uuid, rank } = await resolveSgId(body.id);
+  const { uuid, rank } = await resolveOrderRef(body);
   const stage = String(body.stage || '').trim();
   if (!['arrived', 'picked_up', 'delivered'].includes(stage)) {
     err('That stage is not valid. Use arrived, picked_up or delivered.');
@@ -1220,7 +1248,7 @@ function decodePhotoInput(input) {
 
 async function uploadOrderPhoto(body, kind) {
   const { driver } = await requireDriver(body);
-  const { uuid, rank } = await resolveSgId(body.id);
+  const { uuid, rank } = await resolveOrderRef(body);
   const order = await getOrderByUuid(uuid);
   if (order.driver_phone !== driver.phone) {
     err('That job is not assigned to you.');
@@ -1263,7 +1291,7 @@ async function uploadDeliveryPhoto(body) {
 
 async function cancelDriverOrder(body) {
   const { driver } = await requireDriver(body);
-  const { uuid, rank } = await resolveSgId(body.id);
+  const { uuid, rank } = await resolveOrderRef(body);
   const reason = String(body.reason || '').trim();
   if (!reason) err('Please tell us why you are cancelling this job.');
   const order = await getOrderByUuid(uuid);
@@ -1303,7 +1331,7 @@ async function requireOwnOrder(driver, orderId) {
 
 async function listOrderMessages(body) {
   const { driver } = await requireDriver(body);
-  const { uuid, rank } = await requireOwnOrder(driver, body.orderId);
+  const { uuid, rank } = await requireOwnOrder(driver, body);
   const rows = await sb.get('delivery_order_messages', {
     select: 'id,sender_role,body,created_at',
     order_id: `eq.${uuid}`,
@@ -1320,7 +1348,7 @@ async function sendOrderMessage(body) {
   const { driver } = await requireDriver(body);
   if (!body.body || !String(body.body).trim()) err('Please write a message first.');
   if (String(body.body).length > 500) err('Messages are limited to 500 characters.');
-  const { uuid, rank } = await requireOwnOrder(driver, body.orderId);
+  const { uuid, rank } = await requireOwnOrder(driver, body);
   const order = await getOrderByUuid(uuid);
   if (order.status === 'cancelled') err('This order was cancelled, so no more messages can be sent on it.');
   const inserted = await sb.post('delivery_order_messages', {
@@ -1528,7 +1556,7 @@ async function saveDriverLocation(body) {
 // automatic charges; never a second card charge.
 async function addErpCharge(body) {
   const { driver } = await requireDriver(body);
-  const { uuid, rank } = await resolveOrderId(body.id ?? body.orderId);
+  const { uuid, rank } = await resolveOrderRef(body);
   const order = await getOrderByUuid(uuid);
   if (order.driver_phone !== driver.phone) {
     err('That job is not assigned to you.');
@@ -2126,7 +2154,7 @@ async function submitDriverFeedback(body) {
     // The job must be one the signed-in driver did. requireOwnOrder
     // resolves the SG number or uuid and checks the driver phone; it
     // does not require the job to be open, so completed jobs attach.
-    const { uuid } = await requireOwnOrder(driver, body.orderId);
+    const { uuid } = await requireOwnOrder(driver, body);
     orderUuid = uuid;
   }
   const inserted = await sb.post('delivery_feedback', {
