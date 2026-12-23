@@ -1127,26 +1127,47 @@ async function listOrders(body) {
   };
 }
 
-async function driverInProgressJob(phone) {
+const MAX_ACTIVE_JOBS = 3;
+const ACTIVE_JOB_STATUSES = ['accepted', 'at_pickup', 'picked_up'];
+
+async function driverActiveJobs(phone) {
   const rows = await sb.get('delivery_orders', {
     select: 'id,status',
     driver_phone: `eq.${phone}`,
-    status: 'in.(accepted,at_pickup,picked_up)',
-    limit: '1',
+    status: `in.(${ACTIVE_JOB_STATUSES.join(',')})`,
+    limit: String(MAX_ACTIVE_JOBS),
   });
-  return rows && rows[0] ? rows[0] : null;
+  return rows || [];
+}
+
+// Serialize accepts per driver in this server process so two rapid taps
+// cannot both pass the count check and exceed the 3-job cap.
+const acceptQueues = new Map();
+function queueAccept(phone, work) {
+  const previous = acceptQueues.get(phone) || Promise.resolve();
+  const run = previous.catch(() => {}).then(work);
+  acceptQueues.set(phone, run);
+  run.finally(() => {
+    if (acceptQueues.get(phone) === run) acceptQueues.delete(phone);
+  }).catch(() => {});
+  return run;
 }
 
 async function acceptOrder(body) {
   const { driver } = await requireDriver(body);
+  return queueAccept(driver.phone, () => acceptOrderForDriver(body, driver));
+}
+
+async function acceptOrderForDriver(body, driver) {
   requireApproved(driver);
   requireNotSuspended(driver);
   const { uuid, rank } = await resolveOrderRef(body);
   const order = await getOrderByUuid(uuid);
-  // ONE-JOB-AT-A-TIME GUARD (server-side, mandatory).
-  const busy = await driverInProgressJob(driver.phone);
-  if (busy) {
-    err('You already have a job in progress — finish it or cancel it before accepting another one');
+  // MAX-3-ACTIVE-JOBS GUARD (server-side, mandatory). Accepted,
+  // at-pickup and picked-up jobs all count; delivered/cancelled do not.
+  const activeJobs = await driverActiveJobs(driver.phone);
+  if (activeJobs.length >= MAX_ACTIVE_JOBS) {
+    err(`You already have ${activeJobs.length} active jobs (maximum ${MAX_ACTIVE_JOBS}). Finish or cancel one before accepting another. See My Jobs.`);
   }
   if (order.status !== 'searching') {
     err('This job is no longer available. It may already have been taken or cancelled.');
@@ -1156,7 +1177,7 @@ async function acceptOrder(body) {
   if (!key || !enabled.includes(key)) {
     err('This job type is switched off in your My Job Types. Turn it on to accept this kind of job.');
   }
-  await sb.patch('delivery_orders', {
+  const claimed = await sb.patch('delivery_orders', {
     driver_phone: driver.phone,
     driver_name: driver.full_name,
     driver_vehicle: driver.mode_of_transport,
@@ -1164,7 +1185,10 @@ async function acceptOrder(body) {
     status: 'accepted',
     accepted_at: new Date().toISOString(),
     updated_at: new Date().toISOString(),
-  }, { id: `eq.${uuid}` });
+  }, { id: `eq.${uuid}`, status: 'eq.searching' });
+  if (!claimed || !claimed.length) {
+    err('This job is no longer available. It may already have been taken or cancelled.');
+  }
   // Promotion acceptance rate: mark this driver's offer accepted (or
   // insert an accepted offer if none was logged). Guarded inside
   // promotion.js — a missing offers table never fails the accept.
@@ -1175,6 +1199,8 @@ async function acceptOrder(body) {
     sgId: rank,
     sgNumber: sgNumber(rank),
     status: 'accepted',
+    activeJobCount: activeJobs.length + 1,
+    maxActiveJobs: MAX_ACTIVE_JOBS,
     order: await shapeOrder(updated, rankMap.get(uuid) || rank),
   };
 }
@@ -1494,7 +1520,14 @@ async function saveDriverLocation(body) {
   // Location sharing stays on while a job is in progress even if the
   // driver went off duty — the customer needs to see the car travel to
   // pickup and then to drop-off, and ERP detection needs the fixes.
-  const active = await driverInProgressJob(driver.phone);
+  const activeJobs = await driverActiveJobs(driver.phone);
+  // Primary job for the single order_id stamp + ERP: a picked-up job
+  // first (ERP only applies after pickup), then at-pickup, then accepted.
+  // ERP is charged on this one job only, never duplicated across all
+  // parcels in the vehicle for the same gantry crossing.
+  const active = ['picked_up', 'at_pickup', 'accepted']
+    .map((status) => activeJobs.find((j) => j.status === status))
+    .find(Boolean) || null;
   if (!driver.on_duty && !active) {
     err('You are off duty. Go online to share your location.');
   }
