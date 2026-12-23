@@ -23,3 +23,7 @@ body {
   background: rgba(0, 0, 0, 0.25);
   border-radius: 999px;
 }
+
+/* Leaflet map sits below sticky headers/bottom nav */
+.leaflet-container { z-index: 0; font: inherit; }
+.leaflet-control-attribution { font-size: 9px; }

@@ -282,8 +282,10 @@ export const saveSupabaseKey = (key) => apiCall('saveSupabaseKey', { key })
 
 export const loginDriver = (loginId, password) => apiCall('loginDriver', { loginId, password })
 export const registerDriver = (body) => apiCall('registerDriver', body)
-export const resetDriverPassword = (loginId, newPassword) =>
-  apiCall('resetDriverPassword', { loginId, newPassword })
+export const requestPasswordReset = (loginId) =>
+  apiCall('requestPasswordReset', { loginId })
+export const completePasswordReset = (token, newPassword) =>
+  apiCall('completePasswordReset', { token, newPassword })
 export const logoutDriver = (token) => apiCall('logoutDriver', { token })
 export const deleteDriverAccount = (token, password) =>
   apiCall('deleteDriverAccount', { token, password })
@@ -420,3 +422,5 @@ export async function nominatimReverseDirect(lat, lng) {
     return null
   }
 }
+
+export const getDriverRoute = (token, points) => apiCall('getDriverRoute', { token, points })

@@ -1,4 +1,7 @@
 import { distanceKm, fmtCents, googleMapsDirUrl, vehicleLabel, wazeDirUrl } from './utils'
+import DriverMap from './DriverMap'
+import { etaLine } from './tracking'
+import { useDriverRoute } from './useDriverRoute'
 
 // Optimize tab: route across up to 3 active jobs. Remaining stops are
 // ordered nearest-first from the driver's GPS (then from each stop),
@@ -87,6 +90,7 @@ export function optimizeRoute(orders, gps) {
 
 export default function Optimize({ orders, gps, onGoAvailable, onGoMyJobs }) {
   const { active, route } = optimizeRoute(orders, gps)
+  const roadRoute = useDriverRoute(gps ? [gps, ...route] : [])
 
   if (!active.length) {
     return (
@@ -128,6 +132,22 @@ export default function Optimize({ orders, gps, onGoAvailable, onGoMyJobs }) {
         <div className="text-xs text-gray-500 mt-0.5">
           {active.map((o) => o.sgNumber).filter(Boolean).join(' · ')}
           {' · '}nearest stop first; each job&apos;s pickup stays before its drop-off.
+        </div>
+
+        <div className="mt-3">
+          <DriverMap
+            points={route.map((leg, i) => ({
+              lat: leg.lat, lng: leg.lng, pinLabel: String(i + 1),
+              kind: leg.type === 'Pickup' ? 'pickup' : leg.type === 'Drop-off' ? 'dropoff' : 'stop',
+              label: `${i + 1} · ${leg.type} · ${leg.order.sgNumber} — ${leg.address || ''}`,
+            }))}
+            driverPos={gps}
+            driverLabel="You"
+            route={roadRoute}
+            height={300}
+          />
+          {etaLine(roadRoute) && <div className="mt-1 text-sm font-bold text-blue-700">All stops: {etaLine(roadRoute)}</div>}
+          {!gps && <div className="mt-1 text-xs text-gray-500">Turn location on to see your GPS pin and road ETA.</div>}
         </div>
 
         <div className="mt-3 space-y-2">

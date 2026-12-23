@@ -9,6 +9,9 @@ import {
   uploadPickupPhoto,
 } from './api'
 import { OrderChat } from './DriverChat'
+import DriverMap from './DriverMap'
+import { etaLine, nextTargetFor, orderPoints } from './tracking'
+import { useDriverRoute } from './useDriverRoute'
 import {
   composeAddress,
   fmtCents,
@@ -274,11 +277,11 @@ function ErpSection({ order, onChanged }) {
 }
 
 // ---------------------------------------------------------------------------
-// The Ongoing working card. NO in-app route map on the job card — pickup and
-// drop-off rows each open Google Maps directions, plus a Navigate button.
+// The Ongoing working card: in-app OneMap map (driver GPS, remaining
+// stops, road route/ETA) plus Google Maps/Waze backup buttons.
 // ---------------------------------------------------------------------------
 
-function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
+function WorkingCard({ order, gps, highlighted, onChanged, onOpenAdminChat }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [showChat, setShowChat] = useState(false)
@@ -329,6 +332,8 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
     }
   }
 
+  const mapPoints = orderPoints(order, { remainingOnly: true })
+  const route = useDriverRoute(gps ? [gps, ...mapPoints] : [])
   const pickupAddr = composeAddress(order.pickupAddress, order.pickupLevel, order.pickupUnit)
   const dropoffAddr = composeAddress(order.dropoffAddress, order.dropoffLevel, order.dropoffUnit)
 
@@ -398,6 +403,14 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
             {dropoffAddr}
           </div>
         </a>
+      </div>
+
+      <div className="mt-3">
+        <DriverMap points={mapPoints} driverPos={gps} driverLabel="You" nextTarget={nextTargetFor(order)} route={route} height={230} />
+        {etaLine(route, isPickedUp ? 'dropoff' : null) && (
+          <div className="mt-1 text-sm font-bold text-blue-700">{isPickedUp ? '' : 'Pickup → drop-off: '}{etaLine(route, isPickedUp ? 'dropoff' : null)}</div>
+        )}
+        {!gps && <div className="mt-1 text-xs text-gray-500">Turn location on to see your GPS pin and ETA.</div>}
       </div>
 
       <div className="mt-3 grid grid-cols-2 gap-2">
@@ -675,7 +688,7 @@ function PastOrderCard({ order }) {
 // Refreshes on open.
 // ---------------------------------------------------------------------------
 
-export default function Record({ orders, onChanged, acceptedBanner, highlightJobId, onOpenAdminChat, onRefresh, initialTab = 'ongoing', title = 'My Jobs' }) {
+export default function Record({ orders, gps, onChanged, acceptedBanner, highlightJobId, onOpenAdminChat, onRefresh, initialTab = 'ongoing', title = 'My Jobs' }) {
   const [tab, setTab] = useState(initialTab)
   const [localBanner, setLocalBanner] = useState(acceptedBanner || '')
 
@@ -752,6 +765,7 @@ export default function Record({ orders, onChanged, acceptedBanner, highlightJob
           <WorkingCard
             key={o.id}
             order={o}
+            gps={gps}
             highlighted={highlightJobId === o.id}
             onChanged={onChanged}
             onOpenAdminChat={onOpenAdminChat}

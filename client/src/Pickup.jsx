@@ -1,5 +1,8 @@
 import { useMemo, useState } from 'react'
 import { distanceKm, fmtCents, googleMapsDirUrl, shortArea, vehicleLabel } from './utils'
+import DriverMap from './DriverMap'
+import { etaLine, orderPoints } from './tracking'
+import { useDriverRoute } from './useDriverRoute'
 
 // ---------------------------------------------------------------------------
 // Available-job filtering. Applied in this order:
@@ -175,6 +178,8 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
   const [expanded, setExpanded] = useState(false)
   const [accepting, setAccepting] = useState(false)
   const [acceptError, setAcceptError] = useState('')
+  const mapPoints = orderPoints(order)
+  const route = useDriverRoute(expanded && gps ? [gps, ...mapPoints] : [])
 
   // A tap must always do something visible: a disabled-looking button
   // explains itself inline, an in-flight accept shows "Accepting…",
@@ -287,6 +292,8 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
 
       {expanded && (
         <div className="mx-3 mb-2 space-y-2 text-sm border-t border-gray-100 pt-2">
+          <DriverMap points={mapPoints} driverPos={gps} driverLabel="You" route={route} height={220} />
+          {etaLine(route) && <div className="font-bold text-blue-700">You → pickup → drop-off: {etaLine(route)}</div>}
           <div>
             <div className="text-xs font-semibold text-gray-500">Pickup</div>
             <a
@@ -425,6 +432,7 @@ export default function Pickup({
 }) {
   const [search, setSearch] = useState('')
   const [chip, setChip] = useState('all')
+  const [showMap, setShowMap] = useState(true)
   const maxActiveJobs = 3
   const atJobLimit = activeJobCount >= maxActiveJobs
 
@@ -577,6 +585,26 @@ export default function Pickup({
       {gpsState && (
         <div className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
           {gpsState}
+        </div>
+      )}
+
+      {shown.length > 0 && (
+        <div>
+          <button type="button" onClick={() => setShowMap((s) => !s)} className="mb-1 text-sm font-bold text-amber-800">
+            {showMap ? 'Hide map' : 'Show map'} · {shown.length} job{shown.length === 1 ? '' : 's'} near you
+          </button>
+          {showMap && (
+            <DriverMap
+              points={shown.slice(0, 20).map((o) => ({
+                lat: o.pickupLat, lng: o.pickupLng, kind: 'job',
+                pinLabel: fmtCents(o.fareCents),
+                label: `${o.sgNumber} · ${fmtCents(o.fareCents)} · Pickup — ${o.pickupAddress || ''}`,
+              }))}
+              driverPos={gps}
+              driverLabel="You"
+              height={240}
+            />
+          )}
         </div>
       )}
 
