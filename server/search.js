@@ -162,4 +162,145 @@ async function reverseGeocode(lat, lng) {
   };
 }
 
-module.exports = { searchAddress, reverseGeocode, expandAbbreviations };
+
+// ---- OneMap driving route for live tracking ----
+// Server-side only: the OneMap token/credentials never reach the client.
+// Returns road geometry + distance/ETA when OneMap answers; otherwise an
+// honest straight-line estimate (haversine x 1.3 road factor, 30 km/h),
+// labelled source:'estimate' so the UI never presents it as a road route.
+const ROUTE_CACHE_MS = 45 * 1000;
+const routeCache = new Map();
+
+function validSgCoord(p) {
+  if (!p) return false;
+  const lat = Number(p.lat);
+  const lng = Number(p.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng)
+    && lat >= 1.15 && lat <= 1.55 && lng >= 103.55 && lng <= 104.15;
+}
+
+function haversineKm(a, b) {
+  const R = 6371;
+  const dLat = ((b.lat - a.lat) * Math.PI) / 180;
+  const dLng = ((b.lng - a.lng) * Math.PI) / 180;
+  const h = Math.sin(dLat / 2) ** 2
+    + Math.cos((a.lat * Math.PI) / 180) * Math.cos((b.lat * Math.PI) / 180)
+      * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+
+function estimateRoute(start, end) {
+  const distanceKm = Math.round(haversineKm(start, end) * 1.3 * 10) / 10;
+  return {
+    geometry: [[start.lat, start.lng], [end.lat, end.lng]],
+    distanceKm,
+    etaMinutes: Math.max(1, Math.round((distanceKm / 30) * 60)),
+    source: 'estimate',
+  };
+}
+
+// Google encoded polyline (precision 5), as returned in OneMap
+// route_geometry. Returns [[lat,lng],...]; [] on malformed input.
+function decodePolyline(encoded) {
+  if (!encoded || typeof encoded !== 'string') return [];
+  const points = [];
+  let index = 0;
+  let lat = 0;
+  let lng = 0;
+  const readDelta = () => {
+    let result = 0;
+    let shift = 0;
+    let byte;
+    do {
+      if (index >= encoded.length) return null;
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20);
+    return (result & 1) ? ~(result >> 1) : (result >> 1);
+  };
+  while (index < encoded.length) {
+    const dLat = readDelta();
+    const dLng = readDelta();
+    if (dLat === null || dLng === null) return [];
+    lat += dLat;
+    lng += dLng;
+    points.push([lat / 1e5, lng / 1e5]);
+  }
+  return points.filter(([la, ln]) => validSgCoord({ lat: la, lng: ln }));
+}
+
+function parseOneMapRoute(data, start, end) {
+  const summary = data && data.route_summary;
+  const geometry = decodePolyline(data && data.route_geometry);
+  const distanceM = Number(summary && summary.total_distance);
+  const timeS = Number(summary && summary.total_time);
+  if (geometry.length < 2 || !Number.isFinite(distanceM) || distanceM < 0
+      || !Number.isFinite(timeS) || timeS < 0) return null;
+  return {
+    geometry,
+    distanceKm: Math.round((distanceM / 1000) * 10) / 10,
+    etaMinutes: Math.max(1, Math.round(timeS / 60)),
+    source: 'onemap',
+  };
+}
+
+async function oneMapDriveRoute(start, end, opts = {}) {
+  const s = { lat: Number(start?.lat), lng: Number(start?.lng) };
+  const e = { lat: Number(end?.lat), lng: Number(end?.lng) };
+  if (!validSgCoord(s) || !validSgCoord(e)) return null;
+  const key = [s.lat, s.lng, e.lat, e.lng].map((n) => n.toFixed(3)).join(',');
+  const now = Date.now();
+  const cached = routeCache.get(key);
+  if (!opts.fetchImpl && cached && now - cached.at < ROUTE_CACHE_MS) return cached.route;
+  let route = null;
+  try {
+    const token = opts.token !== undefined ? opts.token : await getOneMapToken();
+    if (token) {
+      const url = 'https://www.onemap.gov.sg/api/public/routingsvc/route'
+        + `?start=${encodeURIComponent(`${s.lat},${s.lng}`)}`
+        + `&end=${encodeURIComponent(`${e.lat},${e.lng}`)}&routeType=drive`;
+      const doFetch = opts.fetchImpl || fetch;
+      const res = await doFetch(url, {
+        headers: { 'User-Agent': UA, Authorization: token },
+        signal: AbortSignal.timeout(6000),
+      });
+      if (res && res.ok) route = parseOneMapRoute(await res.json(), s, e);
+    }
+  } catch {
+    route = null;
+  }
+  if (!route) route = estimateRoute(s, e);
+  if (!opts.fetchImpl && opts.token === undefined) routeCache.set(key, { at: now, route });
+  if (routeCache.size > 500) routeCache.clear();
+  return route;
+}
+
+// Route through 2..12 points, leg by leg. Returns combined geometry
+// (legs joined without duplicate joints), totals, and per-leg detail.
+async function driveRoute(points) {
+  const pts = (Array.isArray(points) ? points : [])
+    .map((p) => ({ lat: Number(p?.lat), lng: Number(p?.lng) }));
+  if (pts.length < 2 || pts.length > 12 || !pts.every(validSgCoord)) return null;
+  const legs = [];
+  for (let i = 1; i < pts.length; i++) {
+    legs.push(await oneMapDriveRoute(pts[i - 1], pts[i]));
+  }
+  if (legs.some((l) => !l)) return null;
+  const geometry = [];
+  for (const leg of legs) {
+    for (const pt of leg.geometry) {
+      const last = geometry[geometry.length - 1];
+      if (!last || last[0] !== pt[0] || last[1] !== pt[1]) geometry.push(pt);
+    }
+  }
+  return {
+    geometry,
+    legs,
+    distanceKm: Math.round(legs.reduce((sum, l) => sum + l.distanceKm, 0) * 10) / 10,
+    etaMinutes: legs.reduce((sum, l) => sum + l.etaMinutes, 0),
+    source: legs.every((l) => l.source === 'onemap') ? 'onemap' : 'estimate',
+  };
+}
+
+module.exports = { searchAddress, reverseGeocode, expandAbbreviations, oneMapDriveRoute, driveRoute, validSgCoord, _test: { decodePolyline, parseOneMapRoute, estimateRoute, haversineKm } };
