@@ -173,6 +173,33 @@ function AddressRow({ tone, day, right, address, sub }) {
 
 function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }) {
   const [expanded, setExpanded] = useState(false)
+  const [accepting, setAccepting] = useState(false)
+  const [acceptError, setAcceptError] = useState('')
+
+  // A tap must always do something visible: a disabled-looking button
+  // explains itself inline, an in-flight accept shows "Accepting…",
+  // and an API error shows on this card (the page-top notice is
+  // off-screen when the driver has scrolled down the job list, which
+  // made a failed accept look like a dead button).
+  const handleAcceptTap = async () => {
+    if (accepting) return
+    if (disabled) {
+      setAcceptError(disabledReason || 'This job cannot be accepted right now.')
+      return
+    }
+    setAcceptError('')
+    setAccepting(true)
+    try {
+      const result = await onAccept(order)
+      if (result && result.ok === false) {
+        setAcceptError(result.message || 'Could not accept this job. Please try again.')
+      }
+    } catch (e) {
+      setAcceptError(e?.message || 'Could not accept this job. Please try again.')
+    } finally {
+      setAccepting(false)
+    }
+  }
   const pickupDist =
     gps?.lat != null ? distanceKm(gps.lat, gps.lng, order.pickupLat, order.pickupLng) : null
   const speed = order.speed || order.deliverySpeed || 'regular'
@@ -304,13 +331,22 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
         </div>
         <button
           type="button"
-          onClick={() => onAccept(order)}
-          disabled={disabled}
-          className="shrink-0 rounded-lg border-2 border-amber-400 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-700 hover:bg-amber-100 disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
+          onClick={handleAcceptTap}
+          aria-disabled={disabled || accepting}
+          className={`relative z-10 shrink-0 rounded-lg border-2 px-4 py-2.5 text-sm font-bold ${
+            disabled || accepting
+              ? 'border-gray-200 bg-gray-100 text-gray-400'
+              : 'border-amber-400 bg-amber-50 text-amber-700 hover:bg-amber-100 active:bg-amber-200'
+          }`}
         >
-          {disabled ? disabledReason || 'Accept Job' : '📦 | Accept Job'}
+          {accepting ? 'Accepting…' : disabled ? disabledReason || 'Accept Job' : '📦 | Accept Job'}
         </button>
       </div>
+      {acceptError && (
+        <div className="mx-3 mb-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-sm font-semibold text-red-700">
+          {acceptError}
+        </div>
+      )}
     </div>
   )
 }

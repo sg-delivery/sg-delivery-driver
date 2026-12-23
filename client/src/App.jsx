@@ -565,14 +565,20 @@ export default function App() {
     try {
       await acceptOrder(getToken(), order.id)
     } catch (err) {
+      // Return the failure so the job card shows it inline where the
+      // driver tapped; the page-top notice alone is off-screen after
+      // scrolling and made Accept look dead. Refresh so a job that
+      // was taken/cancelled disappears instead of failing repeatedly.
       setNotice(err.message)
-      return
+      refreshOrders().catch(() => {})
+      return { ok: false, message: err.message }
     }
     await refreshOrders()
     setAcceptedBanner(`Job ${order.sgNumber || `#${order.id}`} accepted`)
     setHighlightJobId(order.id)
     setNewJob(null)
     setView('record')
+    return { ok: true }
   }
 
   const openAdminChat = (order) => {

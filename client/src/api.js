@@ -125,6 +125,17 @@ export function normOrder(o) {
     cancelReason: o.cancel_reason ?? o.cancelReason ?? '',
     itemDescription: o.item_description ?? o.itemDescription ?? '',
     notes: o.notes ?? o.booking_notes ?? '',
+    // Size / weight / time windows (2026-12-23): server shapeOrder sends
+    // these camelCase; without pass-through here the Available Jobs card
+    // could never show them.
+    itemLengthCm: o.item_length_cm ?? o.itemLengthCm ?? null,
+    itemWidthCm: o.item_width_cm ?? o.itemWidthCm ?? null,
+    itemHeightCm: o.item_height_cm ?? o.itemHeightCm ?? null,
+    itemWeightKg: o.item_weight_kg ?? o.itemWeightKg ?? null,
+    pickupWindowStart: o.pickup_window_start ?? o.pickupWindowStart ?? null,
+    pickupWindowEnd: o.pickup_window_end ?? o.pickupWindowEnd ?? null,
+    deliveryWindowStart: o.delivery_window_start ?? o.deliveryWindowStart ?? null,
+    deliveryWindowEnd: o.delivery_window_end ?? o.deliveryWindowEnd ?? null,
   }
 }
 
