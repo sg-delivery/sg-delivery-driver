@@ -17,8 +17,7 @@ import {
   normJobTypes,
   normOrder,
   registerDriver,
-  completePasswordReset,
-  requestPasswordReset,
+  resetDriverPassword,
   saveDriverDistance,
   saveDriverLocation,
   saveDriverPreferences,
@@ -43,7 +42,6 @@ import {
 } from './Preferences'
 import {
   ForgotScreen,
-  ResetPasswordScreen,
   LoginScreen,
   SettingsScreen,
   SetupScreen,
@@ -148,20 +146,6 @@ export default function App() {
     new URLSearchParams(window.location.search).has('singpass_error')
       ? 'signup'
       : 'login') // setup|settings|login|signup|forgot|pickup|record|wallet|mission|admin|profile|jobtypes|help|feedback
-  // Emailed password-reset link (/reset-password?token=...): capture
-  // the token once and strip it from the address bar/history at once.
-  const [resetLink] = useState(() => {
-    try {
-      if (window.location.pathname !== '/reset-password') return null
-      const t = new URLSearchParams(window.location.search).get('token') || ''
-      window.history.replaceState({}, '', '/')
-      return t
-    } catch {
-      return null
-    }
-  })
-  const [showResetPage, setShowResetPage] = useState(() => resetLink !== null)
-  const resetToken = resetLink || ''
   const [driver, setDriver] = useState(() => getStoredDriver())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [notice, setNotice] = useState('')
@@ -507,12 +491,11 @@ export default function App() {
     }
   }
 
-  const handleRequestReset = async (loginId) => {
-    await requestPasswordReset(loginId)
-  }
-
-  const handleCompleteReset = async (token, newPassword) => {
-    await completePasswordReset(token, newPassword)
+  const handleReset = async (loginId, newPassword) => {
+    await resetDriverPassword(loginId, newPassword)
+    const data = await loginDriver(loginId, newPassword)
+    enterSignedIn(data)
+    setNotice('Password updated — you are now signed in.')
   }
 
   const handleLogout = useCallback(async (msg) => {
@@ -653,16 +636,6 @@ export default function App() {
     )
   }
 
-  if (showResetPage) {
-    return (
-      <ResetPasswordScreen
-        token={resetToken}
-        onCompleteReset={handleCompleteReset}
-        onGoLogin={() => { setShowResetPage(false); setView('login') }}
-      />
-    )
-  }
-
   if (view === 'setup' || (settings && !settings.configured)) {
     return (
       <SetupScreen
@@ -682,7 +655,7 @@ export default function App() {
       return <SignupScreen onSignup={handleSignup} onGoLogin={() => setView('login')} notice={notice} />
     }
     if (view === 'forgot') {
-      return <ForgotScreen onRequestReset={handleRequestReset} onGoLogin={() => setView('login')} />
+      return <ForgotScreen onReset={handleReset} onGoLogin={() => setView('login')} />
     }
     return (
       <LoginScreen
