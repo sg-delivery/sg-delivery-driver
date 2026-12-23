@@ -1132,12 +1132,23 @@ const ACTIVE_JOB_STATUSES = ['accepted', 'at_pickup', 'picked_up'];
 
 async function driverActiveJobs(phone) {
   const rows = await sb.get('delivery_orders', {
-    select: 'id,status',
+    select: 'id,status,picked_up_at,accepted_at',
     driver_phone: `eq.${phone}`,
     status: `in.(${ACTIVE_JOB_STATUSES.join(',')})`,
     limit: String(MAX_ACTIVE_JOBS),
   });
-  return rows || [];
+  // Deterministic order: picked-up jobs first, earliest pickup first,
+  // then at-pickup, then accepted (earliest acceptance first). The
+  // location/ERP primary-job pick relies on this so a gantry crossing
+  // with 2-3 parcels on board charges the first picked-up parcel's
+  // customer only (Jayson's rule, 2026-12-23), never an arbitrary one.
+  const rank = { picked_up: 0, at_pickup: 1, accepted: 2 };
+  const when = (j) => {
+    const t = Date.parse(j.picked_up_at || j.accepted_at || '');
+    return Number.isFinite(t) ? t : Number.MAX_SAFE_INTEGER;
+  };
+  return (rows || []).slice().sort((a, b) =>
+    (rank[a.status] - rank[b.status]) || (when(a) - when(b)));
 }
 
 // Serialize accepts per driver in this server process so two rapid taps
@@ -1521,9 +1532,10 @@ async function saveDriverLocation(body) {
   // driver went off duty — the customer needs to see the car travel to
   // pickup and then to drop-off, and ERP detection needs the fixes.
   const activeJobs = await driverActiveJobs(driver.phone);
-  // Primary job for the single order_id stamp + ERP: a picked-up job
-  // first (ERP only applies after pickup), then at-pickup, then accepted.
-  // ERP is charged on this one job only, never duplicated across all
+  // Primary job for the single order_id stamp + ERP: the earliest
+  // picked-up job first (driverActiveJobs sorts that way; ERP only
+  // applies after pickup), then at-pickup, then accepted. ERP is
+  // charged on this one job only, never duplicated across all
   // parcels in the vehicle for the same gantry crossing.
   const active = ['picked_up', 'at_pickup', 'accepted']
     .map((status) => activeJobs.find((j) => j.status === status))
