@@ -123,6 +123,7 @@ export function normOrder(o) {
     distanceKm: o.distance_km ?? o.distanceKm ?? null,
     cancelledBy: o.cancelled_by ?? o.cancelledBy ?? '',
     cancelReason: o.cancel_reason ?? o.cancelReason ?? '',
+    itemDescription: o.item_description ?? o.itemDescription ?? '',
     notes: o.notes ?? o.booking_notes ?? '',
   }
 }

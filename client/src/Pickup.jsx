@@ -98,80 +98,150 @@ export function filterAvailableJobs(orders, opts) {
 }
 
 // ---------------------------------------------------------------------------
-// One available job, Lalamove on-duty style.
+// One available job — yellow Available Jobs style (2026-12-23, Jayson):
+// pickup row (blue) / drop-off row (green), date + time, item line only
+// when the booking recorded one, fare + Accept Job footer. No size,
+// weight or time-window is shown unless the order actually carries it.
 // ---------------------------------------------------------------------------
+
+function jobDate(order) {
+  const raw = order.scheduledAt || order.pickupAt || order.createdAt
+  const d = raw ? new Date(raw) : null
+  return d && !Number.isNaN(d.getTime()) ? d : null
+}
+
+function fmtDay(d) {
+  return d
+    ? d.toLocaleDateString('en-SG', { day: 'numeric', month: 'short', timeZone: 'Asia/Singapore' })
+    : ''
+}
+
+function fmtTime(d) {
+  return d
+    ? d.toLocaleTimeString('en-SG', {
+        hour: 'numeric',
+        minute: '2-digit',
+        hour12: true,
+        timeZone: 'Asia/Singapore',
+      }).toUpperCase()
+    : ''
+}
+
+function isTodaySg(d) {
+  if (!d) return false
+  const fmt = (x) => x.toLocaleDateString('en-SG', { timeZone: 'Asia/Singapore' })
+  return fmt(d) === fmt(new Date())
+}
+
+function AddressRow({ tone, day, right, address, sub }) {
+  return (
+    <div className="flex">
+      <div
+        className={`w-9 shrink-0 flex items-start justify-center pt-3 font-bold ${
+          tone === 'pickup' ? 'bg-blue-50 text-blue-600' : 'bg-green-50 text-green-600'
+        }`}
+      >
+        1
+      </div>
+      <div className="min-w-0 flex-1 px-3 py-2.5">
+        <div className="flex items-baseline justify-between gap-2 text-[13px] text-gray-500">
+          <span>{day}</span>
+          <span className="font-semibold text-gray-600 shrink-0">{right}</span>
+        </div>
+        <div className="text-[15px] leading-snug text-gray-900 break-words">{address || '—'}</div>
+        {sub && <div className="text-[13px] text-gray-500 mt-0.5 break-words">{sub}</div>}
+      </div>
+    </div>
+  )
+}
 
 function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }) {
   const [expanded, setExpanded] = useState(false)
   const pickupDist =
     gps?.lat != null ? distanceKm(gps.lat, gps.lng, order.pickupLat, order.pickupLng) : null
-  const isPriority = order.speed === 'priority'
+  const speed = order.speed || order.deliverySpeed || 'regular'
+  const isPriority = speed === 'priority'
   const stopCount = order.stopCount || (order.stops ? order.stops.length : 0)
+  const when = jobDate(order)
+  const scheduled = Boolean(order.scheduledAt || order.pickupAt)
+  const item = String(order.itemDescription || '').trim()
+  const notes = String(order.notes || '').trim()
+  const itemLine = [item && item !== 'Parcel' ? item : '', notes].filter(Boolean).join(' · ')
+  const payLabel =
+    order.paymentMethod === 'Card'
+      ? 'CARD'
+      : order.paymentMethod === 'Wallet'
+        ? 'WALLET'
+        : order.paymentMethod === 'Supplier'
+          ? 'SUPPLIER'
+          : 'CASH'
 
   return (
     <div
       id={`job-${order.id}`}
-      className={`rounded-2xl bg-white border p-4 ${
-        highlighted ? 'border-brand-600 ring-2 ring-brand-500' : 'border-gray-200'
+      className={`rounded-xl bg-white border shadow-sm overflow-hidden ${
+        highlighted ? 'border-amber-500 ring-2 ring-amber-400' : 'border-gray-200'
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2">
-            <span
-              className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                isPriority
-                  ? 'bg-red-100 text-red-700'
-                  : order.speed === 'pooling'
-                    ? 'bg-blue-100 text-blue-700'
-                    : 'bg-gray-100 text-gray-700'
-              }`}
-            >
-              {order.speed === 'priority' ? 'Priority' : order.speed === 'pooling' ? 'Pooling' : 'Regular'}
-            </span>
-            <span className="text-xs text-gray-500">{order.sgNumber}</span>
-          </div>
-          <div className="mt-2 text-sm font-semibold text-gray-900">
-            {shortArea(order.pickupAddress) || 'Pickup'}
-            <span className="text-gray-400 mx-1">→</span>
-            {shortArea(order.dropoffAddress) || 'Drop-off'}
-          </div>
-          <div className="text-xs text-gray-500 mt-0.5">
-            {stopCount > 0 ? `${stopCount} stop${stopCount > 1 ? 's' : ''} · ` : ''}
-            {vehicleLabel(order.vehicle)}
-            {pickupDist !== null && ` · ~${pickupDist.toFixed(1)} km away`}
-            {order.distanceKm !== null && order.distanceKm !== undefined &&
-              ` · ${Number(order.distanceKm).toFixed(1)} km total`}
-          </div>
-        </div>
-        <div className="text-right shrink-0">
-          <div className="text-lg font-bold text-gray-900 flex items-center justify-end gap-0.5">
-            {isPriority && <span className="text-green-600 text-base">↑</span>}
-            {fmtCents(order.fareCents)}
-          </div>
-          <div className="text-xs text-gray-500 mt-0.5">
-            {order.paymentMethod === 'Card' ? '💳 Card' : order.paymentMethod === 'Wallet' ? '👛 Wallet' : '💵 Cash'}
-          </div>
-        </div>
+      <div className="flex items-center gap-2 px-3 pt-2.5">
+        <span
+          className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${
+            isPriority
+              ? 'bg-red-100 text-red-700'
+              : speed === 'pooling'
+                ? 'bg-blue-100 text-blue-700'
+                : 'bg-gray-100 text-gray-700'
+          }`}
+        >
+          {isPriority ? 'Priority' : speed === 'pooling' ? 'Pooling' : 'Regular'}
+        </span>
+        <span className="text-xs font-semibold text-gray-700">{vehicleLabel(order.vehicle)}</span>
+        {stopCount > 0 && (
+          <span className="text-xs text-gray-500">
+            {stopCount} stop{stopCount > 1 ? 's' : ''}
+          </span>
+        )}
+        <span className="ml-auto text-xs text-gray-400">{order.sgNumber}</span>
+      </div>
+
+      <div className="mt-1 divide-y divide-gray-100">
+        <AddressRow
+          tone="pickup"
+          day={fmtDay(when)}
+          right={scheduled ? fmtTime(when) : 'Immediate'}
+          address={order.pickupAddress}
+          sub={pickupDist !== null ? `~${pickupDist.toFixed(1)} km to pickup` : ''}
+        />
+        <AddressRow
+          tone="dropoff"
+          day={fmtDay(when)}
+          right={
+            order.distanceKm !== null && order.distanceKm !== undefined
+              ? `${Number(order.distanceKm).toFixed(1)} km total`
+              : ''
+          }
+          address={order.dropoffAddress}
+          sub={itemLine}
+        />
       </div>
 
       <button
         type="button"
         onClick={() => setExpanded((e) => !e)}
-        className="mt-2 text-sm font-semibold text-brand-600"
+        className="px-3 py-1 text-[13px] font-semibold text-amber-700"
       >
         {expanded ? 'Hide job details' : 'Job details'}
       </button>
 
       {expanded && (
-        <div className="mt-2 space-y-2 text-sm border-t border-gray-100 pt-2">
+        <div className="mx-3 mb-2 space-y-2 text-sm border-t border-gray-100 pt-2">
           <div>
             <div className="text-xs font-semibold text-gray-500">Pickup</div>
             <a
               href={googleMapsDirUrl(order.pickupAddress)}
               target="_blank"
               rel="noreferrer"
-              className="text-brand-700 underline"
+              className="text-amber-800 underline"
             >
               {order.pickupAddress}
             </a>
@@ -182,7 +252,7 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
               href={googleMapsDirUrl(order.dropoffAddress)}
               target="_blank"
               rel="noreferrer"
-              className="text-brand-700 underline"
+              className="text-amber-800 underline"
             >
               {order.dropoffAddress}
             </a>
@@ -192,6 +262,7 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
             <div>Payment: <span className="font-semibold text-gray-900">{order.paymentMethod || '—'}</span></div>
             <div>Sender: <span className="font-semibold text-gray-900">{order.senderName || '—'}</span></div>
             <div>Recipient: <span className="font-semibold text-gray-900">{order.recipientName || '—'}</span></div>
+            {item && <div>Item: <span className="font-semibold text-gray-900">{item}</span></div>}
             {order.distanceKm !== null && order.distanceKm !== undefined && (
               <div>Distance: <span className="font-semibold text-gray-900">{Number(order.distanceKm).toFixed(1)} km</span></div>
             )}
@@ -202,21 +273,73 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
         </div>
       )}
 
-      <button
-        type="button"
-        onClick={() => onAccept(order)}
-        disabled={disabled}
-        className="mt-3 w-full rounded-lg bg-brand-600 py-2.5 text-sm font-semibold text-white hover:bg-brand-700 disabled:bg-gray-300 disabled:text-gray-500"
-      >
-        {disabled ? disabledReason || 'Accept' : 'Accept job'}
-      </button>
+      <div className="flex items-center justify-between gap-3 border-t border-gray-100 px-3 py-2.5">
+        <div className="font-bold text-gray-900">
+          {fmtCents(order.fareCents)}
+          <span className="font-semibold text-gray-500"> | {isTodaySg(when) ? 'SAME DAY' : payLabel}</span>
+          {isTodaySg(when) && <span className="block text-[11px] font-semibold text-gray-400">{payLabel}</span>}
+        </div>
+        <button
+          type="button"
+          onClick={() => onAccept(order)}
+          disabled={disabled}
+          className="shrink-0 rounded-lg border-2 border-amber-400 bg-amber-50 px-4 py-2 text-sm font-bold text-amber-700 hover:bg-amber-100 disabled:border-gray-200 disabled:bg-gray-100 disabled:text-gray-400"
+        >
+          {disabled ? disabledReason || 'Accept Job' : '📦 | Accept Job'}
+        </button>
+      </div>
     </div>
   )
 }
 
 // ---------------------------------------------------------------------------
-// Pickup tab: only Available (untaken, status searching) jobs, one list.
+// Pickup tab: yellow Available Jobs header, search, honest filters
+// (All / High $$ / vehicle types actually in the list), then job cards
+// grouped by day. The platform filters above (ON job types,
+// preferences, pickup 3–5 km, heading home) still run first and are
+// unchanged; search/chips only narrow or sort what is already shown.
 // ---------------------------------------------------------------------------
+
+function YellowHeader({ search, setSearch, chips, chip, setChip, onRefresh }) {
+  return (
+    <div className="-mx-4 -mt-4 bg-amber-400 px-4 pt-4 pb-0 shadow-sm">
+      <div className="relative">
+        <h1 className="text-center text-xl font-bold text-gray-900">Available Jobs</h1>
+        <button
+          type="button"
+          onClick={onRefresh}
+          aria-label="Refresh jobs"
+          className="absolute right-0 top-0 rounded-full bg-white/70 px-2.5 py-1 text-sm font-bold text-gray-800"
+        >
+          ⟳
+        </button>
+      </div>
+      <input
+        type="search"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        placeholder="Search a job..."
+        className="mt-3 w-full rounded-lg border-0 bg-white px-4 py-3 text-[15px] text-gray-900 placeholder-gray-400 shadow-sm outline-none focus:ring-2 focus:ring-gray-900/30"
+      />
+      <div className="mt-2 flex gap-5 overflow-x-auto nice-scroll">
+        {chips.map((c) => (
+          <button
+            key={c.key}
+            type="button"
+            onClick={() => setChip(c.key)}
+            className={`shrink-0 border-b-[3px] pb-2 pt-1 text-[15px] font-bold ${
+              chip === c.key
+                ? 'border-gray-900 text-gray-900'
+                : 'border-transparent text-gray-800/70'
+            }`}
+          >
+            {c.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
 
 export default function Pickup({
   orders,
@@ -235,6 +358,9 @@ export default function Pickup({
   onAccept,
   onRefresh,
 }) {
+  const [search, setSearch] = useState('')
+  const [chip, setChip] = useState('all')
+
   const available = useMemo(
     () =>
       filterAvailableJobs(orders, {
@@ -247,22 +373,83 @@ export default function Pickup({
     [orders, enabledJobTypes, preferences, distancePick, headingHome, gps],
   )
 
+  // Chips: All, High $$ (highest fare first), then only the vehicle
+  // types actually present in the current list — no empty promises.
+  const chips = useMemo(() => {
+    const vehicles = [...new Set(available.map((o) => o.vehicle).filter(Boolean))]
+    return [
+      { key: 'all', label: 'All' },
+      { key: 'high', label: 'High $$' },
+      ...vehicles.map((v) => ({ key: `veh:${v}`, label: vehicleLabel(v) })),
+    ]
+  }, [available])
+
+  const shown = useMemo(() => {
+    let list = available
+    if (chip.startsWith('veh:')) {
+      const v = chip.slice(4)
+      list = list.filter((o) => o.vehicle === v)
+    }
+    const q = search.trim().toLowerCase()
+    if (q) {
+      list = list.filter((o) =>
+        [
+          o.pickupAddress,
+          o.dropoffAddress,
+          o.sgNumber,
+          vehicleLabel(o.vehicle),
+          o.itemDescription,
+          o.notes,
+          shortArea(o.pickupAddress),
+          shortArea(o.dropoffAddress),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+          .includes(q),
+      )
+    }
+    if (chip === 'high') {
+      list = [...list].sort((a, b) => (b.fareCents || 0) - (a.fareCents || 0))
+    }
+    return list
+  }, [available, chip, search])
+
+  // Group by pickup day, keeping the list order inside each day.
+  const groups = useMemo(() => {
+    if (chip === 'high') return [{ label: 'High $$ first', jobs: shown }]
+    const out = []
+    const byDay = new Map()
+    for (const o of shown) {
+      const label = fmtDay(jobDate(o)) || 'Jobs'
+      if (!byDay.has(label)) {
+        const g = { label, jobs: [] }
+        byDay.set(label, g)
+        out.push(g)
+      }
+      byDay.get(label).jobs.push(o)
+    }
+    return out
+  }, [shown, chip])
+
+  const header = (
+    <YellowHeader
+      search={search}
+      setSearch={setSearch}
+      chips={chips}
+      chip={chip}
+      setChip={setChip}
+      onRefresh={onRefresh}
+    />
+  )
+
   // Staff suspension: while the account is suspended there is no job
   // list and no way to go online — the header Go Online button is
   // disabled in App.jsx.
   if (isSuspended) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">
-        <div className="flex items-center justify-between">
-          <h1 className="text-lg font-bold">Available jobs</h1>
-          <button
-            type="button"
-            onClick={onRefresh}
-            className="text-sm font-semibold text-brand-600"
-          >
-            Refresh
-          </button>
-        </div>
+        {header}
         <div className="rounded-2xl bg-white border border-gray-200 p-5 text-center">
           <div className="font-bold">Your account is suspended</div>
           <p className="text-sm text-gray-500 mt-1">
@@ -282,16 +469,7 @@ export default function Pickup({
   if (!isApproved) {
     return (
       <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">
-        <div className="flex items-center justify-between">
-          <h1 className="text-lg font-bold">Available jobs</h1>
-          <button
-            type="button"
-            onClick={onRefresh}
-            className="text-sm font-semibold text-brand-600"
-          >
-            Refresh
-          </button>
-        </div>
+        {header}
         <div className="rounded-2xl bg-white border border-gray-200 p-5 text-center">
           <div className="font-bold">Waiting for approval</div>
           <p className="text-sm text-gray-500 mt-1">
@@ -304,18 +482,9 @@ export default function Pickup({
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-4 pb-24 space-y-3">
-      <PromotionCard />
+      {header}
 
-      <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold">Available jobs</h1>
-        <button
-          type="button"
-          onClick={onRefresh}
-          className="text-sm font-semibold text-brand-600"
-        >
-          Refresh
-        </button>
-      </div>
+      <PromotionCard />
 
       {!onDuty && (
         <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-sm text-amber-800">
@@ -346,18 +515,57 @@ export default function Pickup({
         </div>
       )}
 
-      {available.map((o) => (
-        <JobCard
-          key={o.id}
-          order={o}
-          gps={gps}
-          disabled={!onDuty || hasActiveJob}
-          disabledReason={
-            !onDuty ? 'Go Online to accept' : hasActiveJob ? 'Finish your current job first' : 'Accept job'
-          }
-          onAccept={onAccept}
-          highlighted={highlightJobId === o.id}
-        />
+      {available.length > 0 && shown.length === 0 && (
+        <div className="rounded-2xl bg-white border border-gray-200 p-5 text-center">
+          <div className="font-bold">No jobs match</div>
+          <p className="text-sm text-gray-500 mt-1">
+            No available job matches this search or filter.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('')
+              setChip('all')
+            }}
+            className="mt-2 text-sm font-bold text-amber-700"
+          >
+            Clear search &amp; filter
+          </button>
+        </div>
+      )}
+
+      {groups.map((g) => (
+        <div key={g.label} className="space-y-3">
+          <div className="flex items-center justify-between pt-1">
+            <h2 className="text-[17px] font-bold text-gray-900">
+              {g.label}
+              <span className="ml-2 text-sm font-semibold text-gray-400">
+                {g.jobs.length} job{g.jobs.length === 1 ? '' : 's'}
+              </span>
+            </h2>
+            <button
+              type="button"
+              onClick={onRefresh}
+              aria-label="Refresh jobs"
+              className="rounded-full bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-700"
+            >
+              ⟳
+            </button>
+          </div>
+          {g.jobs.map((o) => (
+            <JobCard
+              key={o.id}
+              order={o}
+              gps={gps}
+              disabled={!onDuty || hasActiveJob}
+              disabledReason={
+                !onDuty ? 'Go Online to accept' : hasActiveJob ? 'Finish your current job first' : 'Accept Job'
+              }
+              onAccept={onAccept}
+              highlighted={highlightJobId === o.id}
+            />
+          ))}
+        </div>
       ))}
     </div>
   )
