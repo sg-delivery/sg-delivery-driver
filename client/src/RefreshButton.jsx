@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 
-// Floating Refresh pill, shown on every screen (rendered in main.jsx).
+// Refresh pill in the top header (rendered in App.jsx).
 // Tap = reload the page (login persists in localStorage; also picks up
 // new app versions). With autoRefresh, the page also reloads itself
 // every 60s so lists stay current — but a cycle is skipped (retried
@@ -61,23 +61,19 @@ export default function RefreshButton({ autoRefresh = false }) {
         disabled={spinning}
         onClick={onTap}
         style={{
-          position: 'fixed',
-          right: 16,
-          bottom: 84,
-          zIndex: 30,
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 4,
           background: '#f97316',
           color: '#fff',
           border: 'none',
           borderRadius: 999,
-          padding: '10px 16px',
-          fontSize: 14,
+          padding: '6px 10px',
+          fontSize: 12,
           fontWeight: 700,
-          boxShadow: '0 4px 14px rgba(0,0,0,0.25)',
           cursor: 'pointer',
           opacity: spinning ? 0.7 : 1,
+          flexShrink: 0,
         }}
       >
         <span

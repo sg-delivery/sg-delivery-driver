@@ -26,6 +26,7 @@ import {
   setDriverDuty,
 } from './api'
 import DriverChat from './DriverChat'
+import RefreshButton from './RefreshButton.jsx'
 import Feedback from './Feedback'
 import Pickup from './Pickup'
 import Record from './Record'
@@ -698,6 +699,7 @@ export default function App() {
               Driver
             </span>
           </span>
+          <RefreshButton />
           <button
             type="button"
             onClick={toggleDuty}
