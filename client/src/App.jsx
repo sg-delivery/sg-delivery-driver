@@ -564,7 +564,7 @@ export default function App() {
 
   const handleAccept = async (order) => {
     try {
-      await acceptOrder(getToken(), order.id)
+      await acceptOrder(getToken(), order)
     } catch (err) {
       // Return the failure so the job card shows it inline where the
       // driver tapped; the page-top notice alone is off-screen after

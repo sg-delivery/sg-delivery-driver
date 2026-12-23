@@ -84,6 +84,11 @@ export function normOrder(o) {
   return {
     raw: o,
     id: o.id,
+    // SG rank from the server (shapeOrder.sgId). Kept so every order
+    // action can send id + sgId + sgNumber together — Accept on
+    // SG-00027 failed with "That order number is not valid" when only
+    // the raw id was sent and the server could not parse it.
+    sgId: o.sgId ?? o.sg_id ?? null,
     sgNumber: normSgNumber(o),
     status,
     createdAt: o.created_at ?? o.createdAt ?? '',
@@ -288,18 +293,37 @@ export const saveDriverBank = (token, bankName, bankAccountNumber, accountHolder
   apiCall('saveDriverBank', { token, bankName, bankAccountNumber, accountHolderName })
 
 export const listOrders = (token, limit = 100) => apiCall('listOrders', { token, limit })
-export const acceptOrder = (token, id) => apiCall('acceptOrder', { token, id })
-export const advanceOrder = (token, id, stage) => apiCall('advanceOrder', { token, id, stage })
-export const uploadPickupPhoto = (token, id, photoBase64) =>
-  apiCall('uploadPickupPhoto', { token, id, photoBase64 })
-export const uploadDeliveryPhoto = (token, id, photoBase64) =>
-  apiCall('uploadDeliveryPhoto', { token, id, photoBase64 })
-export const cancelDriverOrder = (token, id, reason) =>
-  apiCall('cancelDriverOrder', { token, id, reason })
-export const listOrderMessages = (token, orderId) =>
-  apiCall('listOrderMessages', { token, orderId })
-export const sendOrderMessage = (token, orderId, body) =>
-  apiCall('sendOrderMessage', { token, orderId, body })
+
+// Every order action sends the full reference — database id AND SG
+// rank/number — so the server can resolve the job whichever shape the
+// id takes (number, numeric string, uuid, or missing). Sending only
+// the raw id broke Accept on SG-00027 ("That order number is not
+// valid"). Accepts a normOrder object or a bare id for old callers.
+export function orderRef(orderOrId) {
+  if (orderOrId && typeof orderOrId === 'object') {
+    return {
+      id: orderOrId.id ?? null,
+      sgId: orderOrId.sgId ?? null,
+      sgNumber: orderOrId.sgNumber || null,
+    }
+  }
+  return { id: orderOrId ?? null, sgId: null, sgNumber: null }
+}
+
+export const acceptOrder = (token, order) =>
+  apiCall('acceptOrder', { token, ...orderRef(order) })
+export const advanceOrder = (token, order, stage) =>
+  apiCall('advanceOrder', { token, ...orderRef(order), stage })
+export const uploadPickupPhoto = (token, order, photoBase64) =>
+  apiCall('uploadPickupPhoto', { token, ...orderRef(order), photoBase64 })
+export const uploadDeliveryPhoto = (token, order, photoBase64) =>
+  apiCall('uploadDeliveryPhoto', { token, ...orderRef(order), photoBase64 })
+export const cancelDriverOrder = (token, order, reason) =>
+  apiCall('cancelDriverOrder', { token, ...orderRef(order), reason })
+export const listOrderMessages = (token, order) =>
+  apiCall('listOrderMessages', { token, orderId: orderRef(order).id, ...orderRef(order) })
+export const sendOrderMessage = (token, order, body) =>
+  apiCall('sendOrderMessage', { token, orderId: orderRef(order).id, ...orderRef(order), body })
 
 export const getDriverJobTypes = (token) => apiCall('getDriverJobTypes', { token })
 export const saveDriverJobTypes = (token, enabled) =>
@@ -316,8 +340,8 @@ export const getHeadingHome = (token) => apiCall('getHeadingHome', { token })
 export const saveDriverLocation = (token, lat, lng) =>
   apiCall('saveDriverLocation', { token, lat, lng })
 export const setDriverDuty = (token, onDuty) => apiCall('setDriverDuty', { token, onDuty })
-export const addErpCharge = (token, id, amountCents, gantryId) =>
-  apiCall('addErpCharge', { token, id, amountCents, gantryId })
+export const addErpCharge = (token, order, amountCents, gantryId) =>
+  apiCall('addErpCharge', { token, ...orderRef(order), amountCents, gantryId })
 export const listErpGantries = (token) => apiCall('listErpGantries', { token })
 
 export const getDriverWallet = (token) => apiCall('getDriverWallet', { token })

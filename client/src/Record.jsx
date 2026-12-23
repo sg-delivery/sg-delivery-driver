@@ -148,7 +148,7 @@ function ErpSection({ order, onChanged }) {
     setSaved('')
     setBusy(true)
     try {
-      await addErpCharge(getToken(), order.id, Math.round(dollars * 100), gantryId || undefined)
+      await addErpCharge(getToken(), order, Math.round(dollars * 100), gantryId || undefined)
       setSaved('ERP charge added.')
       setAmount('')
       setGantryId('')
@@ -301,7 +301,7 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
     setError('')
     setBusy(true)
     try {
-      await advanceOrder(getToken(), order.id, nextStage)
+      await advanceOrder(getToken(), order, nextStage)
       onChanged()
     } catch (err) {
       setError(err.message)
@@ -319,7 +319,7 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
     setError('')
     setBusy(true)
     try {
-      await cancelDriverOrder(getToken(), order.id, cancelReason.trim())
+      await cancelDriverOrder(getToken(), order, cancelReason.trim())
       onChanged()
     } catch (err) {
       setError(err.message)
@@ -481,9 +481,9 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
                 setError('')
                 setBusy(true)
                 try {
-                  await uploadPickupPhoto(getToken(), order.id, base64)
+                  await uploadPickupPhoto(getToken(), order, base64)
                   setPickupPhotoDone(true)
-                  await advanceOrder(getToken(), order.id, 'picked_up')
+                  await advanceOrder(getToken(), order, 'picked_up')
                   onChanged()
                 } catch (err) {
                   setError(err.message)
@@ -512,9 +512,9 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
                 setError('')
                 setBusy(true)
                 try {
-                  await uploadDeliveryPhoto(getToken(), order.id, base64)
+                  await uploadDeliveryPhoto(getToken(), order, base64)
                   setDeliveryPhotoDone(true)
-                  await advanceOrder(getToken(), order.id, 'delivered')
+                  await advanceOrder(getToken(), order, 'delivered')
                   onChanged()
                 } catch (err) {
                   setError(err.message)
@@ -560,7 +560,7 @@ function WorkingCard({ order, highlighted, onChanged, onOpenAdminChat }) {
         </button>
       </div>
 
-      {showChat && <OrderChat orderId={order.id} onClose={() => setShowChat(false)} />}
+      {showChat && <OrderChat orderId={order} onClose={() => setShowChat(false)} />}
 
       {showCancel && (
         <form onSubmit={doCancel} className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 space-y-2">
