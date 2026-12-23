@@ -192,6 +192,8 @@ async function shapeOrder(row, rank) {
     // never enters the fare split.
     erpCharges: Array.isArray(row.erp_charges) ? row.erp_charges : [],
     erpTotalCents: row.erp_total_cents != null ? row.erp_total_cents : 0,
+    itemDescription: row.item_description || null,
+    notes: row.notes || row.booking_notes || null,
     scheduledAt: row.scheduled_at,
     pickupAt: row.pickup_at,
     acceptedAt: row.accepted_at,
