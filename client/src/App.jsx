@@ -40,6 +40,14 @@ import {
   HeadingHomePanel,
   OrderPreferencesPanel,
 } from './Preferences'
+import { filterAvailableJobs } from './availableJobs'
+import {
+  createAlertTracker,
+  resetAlertTracker,
+  detectNewJobs,
+  notificationStatus,
+  notificationStatusLabel,
+} from './newJobAlerts'
 import {
   isJobListView,
   mergeOrdersIfChanged,
@@ -84,6 +92,41 @@ function playNewJobChime() {
     })
   } catch {
     // Sound is a nice-to-have; a silent banner still shows.
+  }
+}
+
+// Browsers block sound until the driver taps something; the Enable
+// notifications tap doubles as the unlock so later beeps can play.
+function unlockNewJobSound() {
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    if (!Ctx) return
+    const ctx = new Ctx()
+    if (ctx.state === 'suspended') ctx.resume()
+  } catch {}
+}
+
+// System notification for a new job (only when permission granted).
+// tag + renotify:false means the same job never alerts twice.
+// No vibration (Jayson, 24 Dec 2026): banner + sound + voice only.
+function showNewJobNotification(fresh, onOpen) {
+  try {
+    if (!('Notification' in window) || window.Notification.permission !== 'granted') return
+    const first = fresh[0]
+    const title =
+      fresh.length > 1 ? `${fresh.length} new jobs!` : `New job! ${first.sgNumber || ''}`.trim()
+    const n = new window.Notification(title, {
+      body: `Pickup ${shortPickupArea(first.pickupAddress)} · S$${spokenFare(first.fareCents)}`,
+      tag: fresh.length > 1 ? 'sg-new-jobs' : `sg-new-job-${first.id}`,
+      renotify: false,
+    })
+    n.onclick = () => {
+      try { window.focus() } catch {}
+      n.close()
+      onOpen(first)
+    }
+  } catch {
+    // Banner + beep still fired.
   }
 }
 
@@ -175,7 +218,8 @@ export default function App() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [panel, setPanel] = useState(null) // preferences | distance | headinghome
-  const [newJob, setNewJob] = useState(null) // {id, sgNumber} banner
+  const [newJob, setNewJob] = useState(null) // {id, sgNumber, count} banner
+  const [notifStatus, setNotifStatus] = useState(() => notificationStatus())
   const [acceptedBanner, setAcceptedBanner] = useState('')
   const [highlightJobId, setHighlightJobId] = useState(null)
   // Voice announcements for new jobs — speaker ON by default; the driver
@@ -189,8 +233,7 @@ export default function App() {
   })
 
   const seenJobIdsRef = useRef(new Set())
-  const baselineRef = useRef(new Set())
-  const alertedRef = useRef(new Set())
+  const alertTrackerRef = useRef(createAlertTracker())
   const onDutyRef = useRef(false)
   onDutyRef.current = onDuty
   const ordersRefreshPromiseRef = useRef(null)
@@ -372,41 +415,56 @@ export default function App() {
   }, [signedIn, view, sidebarOpen, panel, chatLocked, refreshOrders])
 
   // ---- new-job alerts ----
-  // Baseline: jobs already waiting when going on duty never alert.
-  // Only jobs that appear afterwards, while On Duty, alert — once each.
+  // Banner + beep + voice + browser Notification (if permitted);
+  // no vibration (Jayson said vibration no need, 24 Dec 2026)
+  // when the 3-second auto-refresh finds a job that was not there
+  // before. Only jobs matching ON types / Order Preferences /
+  // Heading Home alert (same filter as the Available list), jobs
+  // already waiting at go-online are baseline, and each job alerts
+  // once only — see newJobAlerts.js.
   useEffect(() => {
-    if (!onDuty) {
-      alertedRef.current = new Set()
-      return
-    }
-    baselineRef.current = new Set(
-      orders.filter((o) => o.status === 'searching').map((o) => o.id),
-    )
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    if (!onDuty) resetAlertTracker(alertTrackerRef.current)
   }, [onDuty])
 
   useEffect(() => {
-    if (!onDuty) return
-    const searching = orders.filter((o) => o.status === 'searching')
-    const fresh = searching.filter(
-      (o) => !baselineRef.current.has(o.id) && !alertedRef.current.has(o.id),
-    )
-    if (fresh.length > 0) {
-      fresh.forEach((o) => alertedRef.current.add(o.id))
-      const first = fresh[0]
-      setNewJob({ id: first.id, sgNumber: first.sgNumber })
-      playNewJobChime()
-      // Same conditions as the chime and banner: On Duty, a job that
-      // appeared after going on duty, announced once.
-      if (voiceOn) {
-        speakNewJob(
-          `New job. Pickup ${shortPickupArea(first.pickupAddress)}, ${spokenFare(first.fareCents)} dollars.`,
-        )
-      }
-      if (navigator.vibrate) navigator.vibrate([200, 100, 200, 100, 200])
+    if (!onDuty || !ordersUpdatedAt) return
+    const available = filterAvailableJobs(orders, {
+      enabledJobTypes,
+      preferences,
+      headingHome,
+      gps,
+    })
+    const allSearchingIds = orders
+      .filter((o) => o.status === 'searching')
+      .map((o) => o.id)
+    const fresh = detectNewJobs(alertTrackerRef.current, available, allSearchingIds)
+    if (fresh.length === 0) return
+    const first = fresh[0]
+    setNewJob({ id: first.id, sgNumber: first.sgNumber, count: fresh.length })
+    playNewJobChime()
+    if (voiceOn) {
+      speakNewJob(
+        fresh.length > 1
+          ? `${fresh.length} new jobs. First pickup ${shortPickupArea(first.pickupAddress)}, ${spokenFare(first.fareCents)} dollars.`
+          : `New job. Pickup ${shortPickupArea(first.pickupAddress)}, ${spokenFare(first.fareCents)} dollars.`,
+      )
     }
-  }, [orders, onDuty, voiceOn])
+    showNewJobNotification(fresh, (job) => {
+      setView('pickup')
+      setHighlightJobId(job.id)
+      setNewJob(null)
+    })
+  }, [orders, ordersUpdatedAt, onDuty, voiceOn, enabledJobTypes, preferences, headingHome, gps])
 
+  const enableNotifications = async () => {
+    unlockNewJobSound()
+    try {
+      if ('Notification' in window && window.Notification.permission === 'default') {
+        await window.Notification.requestPermission()
+      }
+    } catch {}
+    setNotifStatus(notificationStatus())
+  }
 
   // A job in progress (accepted / arrived / picked_up). Defined here,
   // above the GPS loop, because the loop runs for a job even off duty.
@@ -797,12 +855,37 @@ export default function App() {
         </div>
       </header>
 
+      {/* Notification permission: one tap so new jobs can alert
+          even when the app is in the background. */}
+      {signedIn && notifStatus !== 'granted' && (
+        <div className="bg-amber-50 border-b border-amber-200">
+          <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 px-4 py-2">
+            <span className="text-xs font-semibold text-amber-800">
+              {notifStatus === 'denied'
+                ? '🔕 Notifications blocked — allow them in browser settings so new jobs can alert you.'
+                : notifStatus === 'unsupported'
+                  ? '🔕 This browser cannot show notifications — new jobs still banner and beep in the app.'
+                  : '🔔 Turn on notifications so new jobs alert you.'}
+            </span>
+            {notifStatus === 'default' && (
+              <button
+                type="button"
+                onClick={enableNotifications}
+                className="rounded-full bg-brand-600 text-white px-3 py-1.5 text-xs font-bold shrink-0"
+              >
+                Enable notifications
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* New-job banner — on every tab while On Duty */}
       {newJob && onDuty && (
         <div className="sticky top-[52px] z-20 bg-brand-600 text-white">
           <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 px-4 py-2.5">
             <span className="text-sm font-bold">
-              🔔 New job! {newJob.sgNumber || ''}
+              🔔 {newJob.count > 1 ? `${newJob.count} new jobs!` : `New job! ${newJob.sgNumber || ''}`}
             </span>
             <span className="flex gap-2 shrink-0">
               <button
@@ -965,6 +1048,22 @@ export default function App() {
               ))}
             </nav>
             <div className="p-4 border-t border-gray-200 space-y-2">
+              <button
+                type="button"
+                onClick={enableNotifications}
+                className="w-full flex items-center justify-between rounded-lg border border-gray-300 px-3 py-2.5 text-sm font-semibold text-gray-700"
+              >
+                <span>🔔 New-job notifications</span>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
+                    notifStatus === 'granted'
+                      ? 'bg-green-100 text-green-700'
+                      : 'bg-gray-200 text-gray-600'
+                  }`}
+                >
+                  {notificationStatusLabel(notifStatus)}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={toggleVoice}
