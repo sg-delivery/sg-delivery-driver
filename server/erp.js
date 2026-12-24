@@ -95,6 +95,7 @@ for (const year of Object.keys(ratesData.public_holidays || {})) {
 // when the vehicle is not one of the ten known types.
 function vehicleClass(vehicle) {
   const v = String(vehicle || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+  if (v === 'ebike' || v === 'pab') return null; // E-bike (PAB): no ERP charge
   if (v === 'courier' || v === 'motorcycle' || v === 'bike') return 'motorcycle';
   if (v === 'car' || v === 'mpv') return 'car_taxi_light_goods';
   if (v === 'van17' || v === 'van1.7m' || v === 'van24' || v === 'van2.4m') {
