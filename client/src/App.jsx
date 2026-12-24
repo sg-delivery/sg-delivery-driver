@@ -41,6 +41,12 @@ import {
   OrderPreferencesPanel,
 } from './Preferences'
 import {
+  isJobListView,
+  mergeOrdersIfChanged,
+  refreshIntervalForView,
+  shouldAutoRefresh,
+} from './autoRefresh'
+import {
   ForgotScreen,
   LoginScreen,
   SettingsScreen,
@@ -154,6 +160,8 @@ export default function App() {
 
   const [onDuty, setOnDuty] = useState(false)
   const [orders, setOrders] = useState([])
+  const [ordersUpdatedAt, setOrdersUpdatedAt] = useState(null)
+  const [ordersRefreshing, setOrdersRefreshing] = useState(false)
   const [enabledJobTypes, setEnabledJobTypes] = useState([])
   const [preferences, setPreferences] = useState(null)
   const [distancePick, setDistancePick] = useState('any')
@@ -185,20 +193,51 @@ export default function App() {
   const alertedRef = useRef(new Set())
   const onDutyRef = useRef(false)
   onDutyRef.current = onDuty
+  const ordersRefreshPromiseRef = useRef(null)
+  const ordersRefreshQueuedRef = useRef(null)
 
   // ---- data loading ----
 
-  const refreshOrders = useCallback(async () => {
-    if (!getToken()) return
-    try {
-      const d = await listOrders(getToken(), 100)
-      const raw = Array.isArray(d.orders) ? d.orders : Array.isArray(d) ? d : []
-      const list = raw.map(normOrder).filter(Boolean)
-      setOrders(list)
-      return list
-    } catch {
-      return null
+  const refreshOrders = useCallback((options = {}) => {
+    if (!getToken()) return Promise.resolve(null)
+    // One request at a time: the 3-second auto-refresh, the manual
+    // refresh buttons and post-action refreshes all share this guard,
+    // so polls can never overlap or pile up on a slow connection.
+    if (ordersRefreshPromiseRef.current) {
+      // A forced refresh (e.g. right after Accept) must not be
+      // satisfied by a poll that started before the action: queue
+      // exactly one trailing refresh behind the in-flight one.
+      if (options?.force && !ordersRefreshQueuedRef.current) {
+        ordersRefreshQueuedRef.current = ordersRefreshPromiseRef.current.then(() => {
+          ordersRefreshQueuedRef.current = null
+          return refreshOrders()
+        })
+        return ordersRefreshQueuedRef.current
+      }
+      return ordersRefreshPromiseRef.current
     }
+    setOrdersRefreshing(true)
+    const promise = (async () => {
+      try {
+        const d = await listOrders(getToken(), 100)
+        const raw = Array.isArray(d.orders) ? d.orders : Array.isArray(d) ? d : []
+        const list = raw.map(normOrder).filter(Boolean)
+        // Identical poll results keep the previous array reference:
+        // no re-render, no map flicker, no scroll reset.
+        setOrders((previous) => mergeOrdersIfChanged(previous, list))
+        setOrdersUpdatedAt(Date.now())
+        return list
+      } catch {
+        return null
+      } finally {
+        if (ordersRefreshPromiseRef.current === promise) {
+          ordersRefreshPromiseRef.current = null
+        }
+        setOrdersRefreshing(false)
+      }
+    })()
+    ordersRefreshPromiseRef.current = promise
+    return promise
   }, [])
 
   const loadDriverData = useCallback(async () => {
@@ -289,14 +328,48 @@ export default function App() {
     if (signedIn) loadDriverData()
   }, [signedIn, loadDriverData])
 
-  // Poll orders while signed in (Pickup list, Record, and new-job alerts).
+  // Poll orders while signed in. Available / Recommend auto-refresh
+  // every 3 seconds (Jayson, 2026-12-24); other tabs keep the slower
+  // 20-second background cadence for Record and new-job alerts.
+  // Paused while the tab is hidden, the phone is offline, or a modal
+  // (side bar, preferences/distance/heading-home panel, locked chat,
+  // or any open dialog) is up — and it catches up immediately when
+  // the driver comes back instead of waiting for the next tick.
   useEffect(() => {
     if (!signedIn) return undefined
-    const t = setInterval(() => {
-      refreshOrders()
-    }, 20000)
-    return () => clearInterval(t)
-  }, [signedIn, refreshOrders])
+    const tick = () => {
+      const modalOpen =
+        sidebarOpen ||
+        Boolean(panel) ||
+        chatLocked ||
+        Boolean(document.querySelector('dialog[open], [role="dialog"]'))
+      if (
+        shouldAutoRefresh({
+          signedIn,
+          view,
+          hidden: document.hidden,
+          online: navigator.onLine,
+          modalOpen,
+        })
+      ) {
+        refreshOrders()
+      }
+    }
+    // Fresh list the moment Available / Recommend opens (or a modal
+    // closes over it); the interval then keeps it current.
+    if (isJobListView(view)) tick()
+    const t = setInterval(tick, refreshIntervalForView(view))
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') tick()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', tick)
+    return () => {
+      clearInterval(t)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', tick)
+    }
+  }, [signedIn, view, sidebarOpen, panel, chatLocked, refreshOrders])
 
   // ---- new-job alerts ----
   // Baseline: jobs already waiting when going on duty never alert.
@@ -572,10 +645,10 @@ export default function App() {
       // scrolling and made Accept look dead. Refresh so a job that
       // was taken/cancelled disappears instead of failing repeatedly.
       setNotice(err.message)
-      refreshOrders().catch(() => {})
+      refreshOrders({ force: true }).catch(() => {})
       return { ok: false, message: err.message }
     }
-    await refreshOrders()
+    await refreshOrders({ force: true })
     setAcceptedBanner(`Job ${order.sgNumber || `#${order.id}`} accepted`)
     setHighlightJobId(order.id)
     setNewJob(null)
@@ -804,6 +877,8 @@ export default function App() {
             highlightJobId={highlightJobId}
             onAccept={handleAccept}
             onRefresh={refreshOrders}
+            ordersUpdatedAt={ordersUpdatedAt}
+            ordersRefreshing={ordersRefreshing}
           />
         )}
         {(view === 'myjobs' || view === 'history') && (

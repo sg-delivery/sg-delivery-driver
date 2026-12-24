@@ -279,18 +279,47 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
 // pickup-distance cutoff; search/chips only narrow or sort what is shown.
 // ---------------------------------------------------------------------------
 
-function YellowHeader({ search, setSearch, chips, chip, setChip, onRefresh, title = 'Available Jobs' }) {
+function fmtUpdatedAt(ts) {
+  if (!ts) return ''
+  return new Date(ts).toLocaleTimeString('en-SG', {
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+    timeZone: 'Asia/Singapore',
+  })
+}
+
+function YellowHeader({
+  search,
+  setSearch,
+  chips,
+  chip,
+  setChip,
+  onRefresh,
+  title = 'Available Jobs',
+  ordersUpdatedAt = null,
+  ordersRefreshing = false,
+}) {
   return (
     <div className="-mx-4 -mt-4 bg-amber-400 px-4 pt-4 pb-0 shadow-sm">
       <div className="relative">
         <h1 className="text-center text-xl font-bold text-gray-900">{title}</h1>
+        <div className="mt-0.5 text-center text-[11px] font-semibold text-gray-800/70" aria-live="off">
+          {ordersRefreshing
+            ? '⟳ Updating…'
+            : ordersUpdatedAt
+              ? `● Auto-refresh 3s · updated ${fmtUpdatedAt(ordersUpdatedAt)}`
+              : '● Auto-refresh 3s'}
+        </div>
         <button
           type="button"
-          onClick={onRefresh}
+          onClick={() => onRefresh()}
           aria-label="Refresh jobs"
+          aria-busy={ordersRefreshing}
           className="absolute right-0 top-0 rounded-full bg-white/70 px-2.5 py-1 text-sm font-bold text-gray-800"
         >
-          ⟳
+          <span className={ordersRefreshing ? 'inline-block animate-spin' : 'inline-block'}>⟳</span>
         </button>
       </div>
       <input
@@ -336,6 +365,8 @@ export default function Pickup({
   highlightJobId,
   onAccept,
   onRefresh,
+  ordersUpdatedAt = null,
+  ordersRefreshing = false,
   mode = 'available',
 }) {
   const [search, setSearch] = useState('')
@@ -423,6 +454,19 @@ export default function Pickup({
     return out
   }, [shown, chip, mode])
 
+  // Stable map points: a 3-second poll that changes nothing must not
+  // hand the map a new array, or Leaflet would clear and redraw every
+  // pin (visible flicker) even though the jobs are identical.
+  const mapPoints = useMemo(
+    () =>
+      shown.slice(0, 20).map((o) => ({
+        lat: o.pickupLat, lng: o.pickupLng, kind: 'job',
+        pinLabel: fmtCents(o.fareCents),
+        label: `${o.sgNumber} · ${fmtCents(o.fareCents)} · Pickup — ${o.pickupAddress || ''}`,
+      })),
+    [shown],
+  )
+
   const header = (
     <YellowHeader
       search={search}
@@ -431,6 +475,8 @@ export default function Pickup({
       chip={chip}
       setChip={setChip}
       onRefresh={onRefresh}
+      ordersUpdatedAt={ordersUpdatedAt}
+      ordersRefreshing={ordersRefreshing}
       title={mode === 'recommend' ? 'Recommend' : 'Available Jobs'}
     />
   )
@@ -503,11 +549,7 @@ export default function Pickup({
           </button>
           {showMap && (
             <DriverMap
-              points={shown.slice(0, 20).map((o) => ({
-                lat: o.pickupLat, lng: o.pickupLng, kind: 'job',
-                pinLabel: fmtCents(o.fareCents),
-                label: `${o.sgNumber} · ${fmtCents(o.fareCents)} · Pickup — ${o.pickupAddress || ''}`,
-              }))}
+              points={mapPoints}
               driverPos={gps}
               driverLabel="You"
               height={240}
@@ -557,11 +599,12 @@ export default function Pickup({
             </h2>
             <button
               type="button"
-              onClick={onRefresh}
+              onClick={() => onRefresh()}
               aria-label="Refresh jobs"
+              aria-busy={ordersRefreshing}
               className="rounded-full bg-amber-100 px-2 py-0.5 text-sm font-bold text-amber-700"
             >
-              ⟳
+              <span className={ordersRefreshing ? 'inline-block animate-spin' : 'inline-block'}>⟳</span>
             </button>
           </div>
           {g.jobs.map((o) => (
