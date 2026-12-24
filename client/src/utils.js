@@ -41,6 +41,7 @@ export function shortArea(address) {
 }
 
 export const VEHICLES = [
+  { key: 'ebike', label: 'E-bike', base: 800, note: 'Small parcel only' },
   { key: 'courier', label: 'Courier', base: 800, note: '' },
   { key: 'car', label: 'Car', base: 1300, note: '' },
   { key: 'mpv', label: 'MPV', base: 1800, note: 'Weight < 25 kg' },
