@@ -857,15 +857,13 @@ export default function App() {
 
       {/* Notification permission: one tap so new jobs can alert
           even when the app is in the background. */}
-      {signedIn && notifStatus !== 'granted' && (
+      {signedIn && notifStatus !== 'granted' && notifStatus !== 'unsupported' && (
         <div className="bg-amber-50 border-b border-amber-200">
           <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 px-4 py-2">
             <span className="text-xs font-semibold text-amber-800">
               {notifStatus === 'denied'
                 ? '🔕 Notifications blocked — allow them in browser settings so new jobs can alert you.'
-                : notifStatus === 'unsupported'
-                  ? '🔕 This browser cannot show notifications — new jobs still banner and beep in the app.'
-                  : '🔔 Turn on notifications so new jobs alert you.'}
+                : '🔔 Turn on notifications so new jobs alert you.'}
             </span>
             {notifStatus === 'default' && (
               <button
