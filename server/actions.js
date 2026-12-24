@@ -1029,18 +1029,10 @@ function jobPassesPrefs(order, prefs, distancePick, gps) {
   // Total distance (route distance on the order).
   const totalLimit = prefsKmLimit(prefs, ['totalDistance', 'total_distance', 'totaldistance']);
   if (totalLimit !== null && order.distance_km != null && Number(order.distance_km) > totalLimit) return false;
-  // Platform rule (2026-12-07, Jayson): drivers only see jobs whose
-  // pickup is 3–5 km away. This REPLACES the driver's own distance
-  // to pick-up preference and the Distance sidebar pick — a driver
-  // cannot widen or narrow it. Needs a real GPS fix and pickup
-  // coordinates; with neither, the server says so and does not filter.
-  // (distancePick is kept in the signature for callers but ignored.)
-  if (gps && order.pickup_lat != null && order.pickup_lng != null) {
-    // Round to 0.1 km first: a pickup at exactly 5.0 km can measure
-    // 5.0000000001 in floating point and would wrongly be hidden.
-    const d = Math.round(haversineKm(gps.lat, gps.lng, Number(order.pickup_lat), Number(order.pickup_lng)) * 10) / 10;
-    if (d < 3 || d > 5) return false;
-  }
+  // Since 2026-12-24 there is no pickup-distance cutoff: matching
+  // jobs across Singapore are returned. GPS is used only to sort
+  // available jobs nearest pickup first in listOrders. The legacy
+  // distancePick/gps parameters stay in the signature for callers.
   return true;
 }
 
@@ -1062,7 +1054,9 @@ async function listOrders(body) {
 
   let available = [];
   let mine = [];
-  let distanceNotFiltered = false;
+  // Kept in the response for older clients: pickup distance no
+  // longer filters Available jobs at all.
+  const distanceNotFiltered = true;
 
   if (scope === 'all' || scope === 'available' || scope === 'searching') {
     const rows = await sb.get('delivery_orders', {
@@ -1076,16 +1070,21 @@ async function listOrders(body) {
       const key = normalizeVehicleKey(r.vehicle);
       return key && enabled.includes(key);
     });
-    // Order Preferences + Distance filters apply genuinely to Available
-    // jobs. Heading-home is NOT filtered here: the client filters from
+    // Order Preferences apply genuinely to Available jobs.
+    // Heading-home is NOT filtered here: the client filters from
     // listOrders + the saved destination (see saveHeadingHome).
-    // The 3–5 km pickup rule always applies, so with no GPS fix the
-    // distance filter cannot run at all.
-    if (!gps) {
-      distanceNotFiltered = true; // no GPS fix: do not filter by distance
+    // No pickup-distance cutoff: with GPS, sort nearest pickup
+    // first (missing coordinates last); without GPS, keep newest.
+    const passingRows = onRows.filter((r) => jobPassesPrefs(r, prefs, distancePick, gps));
+    if (gps) {
+      const pickupDistance = (r) => (
+        r.pickup_lat == null || r.pickup_lng == null
+          ? Number.POSITIVE_INFINITY
+          : haversineKm(gps.lat, gps.lng, Number(r.pickup_lat), Number(r.pickup_lng))
+      );
+      passingRows.sort((a, b) => pickupDistance(a) - pickupDistance(b));
     }
-    available = await Promise.all(onRows
-      .filter((r) => jobPassesPrefs(r, prefs, distancePick, gps))
+    available = await Promise.all(passingRows
       .map((r) => shapeOrder(r, rankMap.get(r.id))));
   }
 
@@ -1110,7 +1109,7 @@ async function listOrders(body) {
   }
   orders.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
   // Promotion acceptance rate: log exactly the available (searching) jobs
-  // returned here — after vehicle, preference and 3–5 km filters — as
+  // returned here — after vehicle and preference filters — as
   // offers for this driver, but only while on duty. Fire-and-forget
   // insert-ignore-duplicates; it must never block or fail this response
   // (listOrders polls every 20 seconds).
@@ -2324,4 +2323,4 @@ const ACTIONS = {
   getDriverRoute,
 };
 
-module.exports = { ACTIONS };
+module.exports = { ACTIONS, _test: { jobPassesPrefs } };
