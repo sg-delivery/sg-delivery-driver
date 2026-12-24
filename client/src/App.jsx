@@ -369,7 +369,7 @@ export default function App() {
       return undefined
     }
     if (!navigator.geolocation) {
-      setGpsState('Location is not available on this device, so distance filters do not apply.')
+      setGpsState('Location is not available on this device, so jobs cannot be sorted nearest first.')
       return undefined
     }
     let stopped = false
@@ -420,7 +420,7 @@ export default function App() {
     }
     const onFixError = () => {
       if (stopped) return
-      setGpsState('Location permission is off or no fix yet — distance filters do not apply. Turn location on for this app to filter jobs by distance.')
+      setGpsState('Location permission is off or no fix yet — jobs across Singapore still show, but cannot be sorted nearest first. Turn location on for nearest-pickup sorting.')
     }
     const watchId = navigator.geolocation.watchPosition(onFix, onFixError, {
       enableHighAccuracy: true,

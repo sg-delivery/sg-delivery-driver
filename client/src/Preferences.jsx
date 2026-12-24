@@ -116,7 +116,7 @@ export function OrderPreferencesPanel({ prefs, onSave, onClose }) {
       </div>
       <div>
         <div className={labelCls}>Distance to pick-up</div>
-        <p className="text-sm text-gray-600">Pickups 3–5 km away — set by SG Delivery, not changeable here.</p>
+        <p className="text-sm text-gray-600">All Singapore pickups are shown, nearest first when GPS is on. There is no pickup-distance cutoff.</p>
       </div>
       <div>
         <div className={labelCls}>Total distance</div>
@@ -170,18 +170,18 @@ export function OrderPreferencesPanel({ prefs, onSave, onClose }) {
 }
 
 // ---------------------------------------------------------------------------
-// Distance sidebar (from the ≡ side bar). The pickup range is fixed by
-// SG Delivery (2026-12-07, Jayson): only jobs 3–5 km away are shown,
-// so this panel states the rule instead of offering a choice. The
-// distance prop and onSave are kept so the caller does not change.
+// Distance sidebar (from the ≡ side bar). Since 2026-12-24 there is
+// no pickup-distance cutoff: matching jobs across Singapore are shown,
+// nearest pickup first when GPS is available. The distance prop and
+// onSave are kept so the caller does not change.
 // ---------------------------------------------------------------------------
 
 export function DistancePanel({ distance, gpsState, onSave, onClose }) {
   return (
     <Panel title="Distance" onClose={onClose}>
       <p className="text-sm text-gray-600">
-        SG Delivery only shows jobs whose pickup is 3–5 km away from your current location.
-        Jobs closer than 3 km or farther than 5 km are hidden.
+        SG Delivery shows matching jobs across Singapore. When GPS is on,
+        the nearest pickup is shown first.
       </p>
       {gpsState && (
         <div className="rounded-lg bg-gray-50 border border-gray-200 px-3 py-2 text-xs text-gray-600">
@@ -189,7 +189,7 @@ export function DistancePanel({ distance, gpsState, onSave, onClose }) {
         </div>
       )}
       <div className="rounded-xl border border-gray-200 bg-gray-50 px-4 py-3 text-sm font-semibold text-gray-700">
-        Pickups 3–5 km away
+        All Singapore pickups
       </div>
       <button type="button" onClick={onClose} className={secondaryBtn}>
         Done

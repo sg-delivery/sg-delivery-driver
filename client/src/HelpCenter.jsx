@@ -39,7 +39,7 @@ const RIDER_SUPPORT_TOPICS = [
 const FAQ = [
   {
     q: 'Why can I not see any jobs?',
-    a: 'Jobs only appear while you are On Duty, and only for vehicle types that are ON in My Job Types. Check the duty pill at the top of the screen and your job types. Jobs also need to be searching — taken jobs do not show in Pickup.',
+    a: 'Jobs across Singapore appear while you are On Duty, nearest pickup first when GPS is on, and only for vehicle types that are ON in My Job Types. Check the duty pill, My Job Types, Order Preferences and Heading Home. Jobs also need to be searching — taken jobs do not show in Pickup.',
   },
   {
     q: 'How many jobs can I take at once?',

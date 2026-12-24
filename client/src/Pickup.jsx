@@ -3,101 +3,9 @@ import { distanceKm, fmtCents, googleMapsDirUrl, shortArea, vehicleLabel } from 
 import DriverMap from './DriverMap'
 import { etaLine, orderPoints } from './tracking'
 import { useDriverRoute } from './useDriverRoute'
+import { filterAvailableJobs } from './availableJobs'
 
-// ---------------------------------------------------------------------------
-// Available-job filtering. Applied in this order:
-// ON job types → Order Preferences (service type, pickup time, total
-// distance, location) → Platform pickup rule: pickup 3–5 km away →
-// Heading home (drop-off within 5 km, nearest first). A filter that
-// cannot be evaluated (no GPS fix, no coordinates on the order) does
-// not hide the job — it is shown and the reason is noted.
-// ---------------------------------------------------------------------------
-
-export function filterAvailableJobs(orders, opts) {
-  const {
-    enabledJobTypes = [],
-    preferences = null,
-    distancePick = 'any',
-    headingHome = null,
-    gps = null,
-  } = opts || {}
-
-  const prefs = preferences || {}
-  let list = (orders || []).filter((o) => o.status === 'searching')
-
-  // ON job types only.
-  if (Array.isArray(enabledJobTypes)) {
-    list = list.filter((o) => enabledJobTypes.includes(o.vehicle))
-  }
-
-  // Order Preferences — service type.
-  if (Array.isArray(prefs.serviceTypes) && prefs.serviceTypes.length > 0) {
-    list = list.filter((o) => prefs.serviceTypes.includes(o.vehicle))
-  }
-
-  // Order Preferences — pickup time.
-  if (prefs.pickupTime && prefs.pickupTime !== 'any') {
-    const now = new Date()
-    const todayEnd = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59)
-    const in30 = new Date(now.getTime() + 30 * 24 * 60 * 60 * 1000)
-    list = list.filter((o) => {
-      const sched = o.scheduledAt ? new Date(o.scheduledAt) : null
-      if (prefs.pickupTime === 'now') return !sched || sched <= now
-      if (prefs.pickupTime === 'later_today') return sched && sched > now && sched <= todayEnd
-      if (prefs.pickupTime === 'next_30_days') return sched && sched > now && sched <= in30
-      return true
-    })
-  }
-
-  // Platform rule (2026-12-07, Jayson): drivers only see jobs whose
-  // pickup is 3–5 km away. This replaces the driver's own distance
-  // to pick-up preference and the Distance sidebar pick — a driver
-  // cannot widen or narrow it. A job whose distance cannot be
-  // measured (no GPS fix, no pickup coordinates) is still shown.
-  if (gps?.lat != null) {
-    list = list.filter((o) => {
-      const raw = distanceKm(gps.lat, gps.lng, o.pickupLat, o.pickupLng)
-      // Round to 0.1 km first: a pickup at exactly 5.0 km can measure
-      // 5.0000000001 in floating point and would wrongly be hidden.
-      const d = raw === null ? null : Math.round(raw * 10) / 10
-      return d === null || (d >= 3 && d <= 5)
-    })
-  }
-
-  // Order Preferences — total distance.
-  if (prefs.totalDistance && prefs.totalDistance !== 'any') {
-    const max = Number(prefs.totalDistance)
-    list = list.filter((o) => o.distanceKm === null || o.distanceKm === undefined || o.distanceKm <= max)
-  }
-
-  // Order Preferences — location: Immediate (unscheduled) vs Scheduled.
-  if (prefs.locationMode === 'immediate') {
-    list = list.filter((o) => !o.scheduledAt)
-  } else if (prefs.locationMode === 'scheduled') {
-    list = list.filter((o) => Boolean(o.scheduledAt))
-  }
-
-  // Heading home: drop-off within 5 km of the destination, nearest first.
-  if (headingHome?.lat != null && headingHome?.lng != null) {
-    list = list
-      .map((o) => ({
-        o,
-        d: distanceKm(headingHome.lat, headingHome.lng, o.dropoffLat, o.dropoffLng),
-      }))
-      .filter(({ d }) => d === null || d <= 5)
-      .sort((a, b) => (a.d ?? 9999) - (b.d ?? 9999))
-      .map(({ o }) => o)
-  } else if (gps?.lat != null && prefs.locationFrom === 'current') {
-    // Sort nearest pickup first when filtering from the current location.
-    list = [...list].sort(
-      (a, b) =>
-        (distanceKm(gps.lat, gps.lng, a.pickupLat, a.pickupLng) ?? 9999) -
-        (distanceKm(gps.lat, gps.lng, b.pickupLat, b.pickupLng) ?? 9999),
-    )
-  }
-
-  return list
-}
+export { filterAvailableJobs }
 
 // ---------------------------------------------------------------------------
 // One available job — yellow Available Jobs style (2026-12-23, Jayson):
@@ -367,8 +275,8 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
 // Pickup tab: yellow Available Jobs header, search, honest filters
 // (All / High $$ / vehicle types actually in the list), then job cards
 // grouped by day. The platform filters above (ON job types,
-// preferences, pickup 3–5 km, heading home) still run first and are
-// unchanged; search/chips only narrow or sort what is already shown.
+// preferences, heading home) still run first. There is no
+// pickup-distance cutoff; search/chips only narrow or sort what is shown.
 // ---------------------------------------------------------------------------
 
 function YellowHeader({ search, setSearch, chips, chip, setChip, onRefresh, title = 'Available Jobs' }) {
@@ -591,7 +499,7 @@ export default function Pickup({
       {shown.length > 0 && (
         <div>
           <button type="button" onClick={() => setShowMap((s) => !s)} className="mb-1 text-sm font-bold text-amber-800">
-            {showMap ? 'Hide map' : 'Show map'} · {shown.length} job{shown.length === 1 ? '' : 's'} near you
+            {showMap ? 'Hide map' : 'Show map'} · {shown.length} job{shown.length === 1 ? '' : 's'} in Singapore
           </button>
           {showMap && (
             <DriverMap
@@ -612,8 +520,9 @@ export default function Pickup({
         <div className="rounded-2xl bg-white border border-gray-200 p-5 text-center">
           <div className="font-bold">No jobs right now</div>
           <p className="text-sm text-gray-500 mt-1">
-            New jobs for your ON vehicle types will appear here while you are On Duty.
-            Check your My Job Types and filters if you expect to see more.
+            Jobs across Singapore for your ON vehicle types will appear here while you are On Duty,
+            nearest pickup first when GPS is on. Check My Job Types, Order Preferences and
+            Heading Home if you expect to see more.
           </p>
         </div>
       )}
