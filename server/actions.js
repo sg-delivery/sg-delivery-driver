@@ -175,7 +175,10 @@ async function shapeOrder(row, rank) {
   const priceCents = row.price != null ? Math.round(Number(row.price) * 100) : null;
   const fareCents = row.fare_cents != null ? row.fare_cents : priceCents;
   const isCard = String(row.payment_method || '').toLowerCase() === 'card';
-  const cardFeeCents = isCard && priceCents != null && fareCents != null ? Math.max(0, priceCents - fareCents) : 0;
+  const discountMatch = /^promo15:(\d+)$/.exec(String(row.vehicle_type || ''));
+  const discountCents = discountMatch ? Number(discountMatch[1]) : 0;
+  const discountedFareCents = fareCents != null ? fareCents - discountCents : priceCents;
+  const cardFeeCents = isCard && priceCents != null && discountedFareCents != null ? Math.max(0, priceCents - discountedFareCents) : 0;
   return {
     id: row.id,
     sgId: rank,
@@ -195,6 +198,11 @@ async function shapeOrder(row, rank) {
     vehicle: row.vehicle,
     deliverySpeed: row.delivery_speed || 'regular',
     fareCents,
+    originalFareCents: fareCents,
+    discountCents,
+    discountedFareCents,
+    promoCode: discountCents > 0 ? 'NEWYEAR15' : '',
+    collectCents: isCard ? 0 : discountedFareCents,
     cardFeeCents,
     totalCents: priceCents,
     price: row.price,
