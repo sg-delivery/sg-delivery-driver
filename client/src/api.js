@@ -31,7 +31,9 @@ export async function apiCall(action, body = {}) {
     throw new Error('The server returned an invalid response.')
   }
   if (!data || data.ok !== true) {
-    throw new Error((data && data.error) || 'Something went wrong. Please try again.')
+    const err = new Error((data && data.error) || 'Something went wrong. Please try again.')
+    if (data && data.retryAfterSeconds) err.retryAfterSeconds = data.retryAfterSeconds
+    throw err
   }
   return data
 }
@@ -108,9 +110,14 @@ export function normOrder(o) {
     dropoffLng: o.dropoff_lng ?? o.dropoffLng ?? route.dropoffLng ?? null,
     stops: Array.isArray(o.stops) ? o.stops : o.route?.stops || [],
     stopCount: o.stop_count ?? o.stopCount ?? (Array.isArray(o.stops) ? o.stops.length : 0),
-    vehicle: o.vehicle ?? o.vehicle_type ?? o.vehicleType ?? '',
+    vehicle: o.vehicle ?? (String(o.vehicle_type||'').startsWith('promo15:') ? '' : o.vehicle_type) ?? o.vehicleType ?? '',
     speed: o.delivery_speed ?? o.speed ?? 'regular',
     fareCents: o.fare_cents ?? o.fareCents ?? 0,
+    discountCents: o.discountCents ?? 0,
+    discountedFareCents: o.discountedFareCents ?? (o.fare_cents ?? o.fareCents ?? 0) - (o.discountCents ?? 0),
+    promoCode: o.promoCode ?? '',
+    collectCents: o.collectCents ?? null,
+    totalCents: o.totalCents ?? null,
     // ERP pass-through: [] / 0 until the server's ERP columns exist.
     erpCharges: Array.isArray(o.erp_charges ?? o.erpCharges) ? (o.erp_charges ?? o.erpCharges) : [],
     erpTotalCents: o.erp_total_cents ?? o.erpTotalCents ?? 0,
@@ -182,6 +189,8 @@ export function normDriver(d) {
     // Staff approval. A missing value (older saved session) means
     // approved, so existing drivers keep working.
     approved: d.approved ?? true,
+    // Email OTP: missing (older saved session) counts as verified.
+    emailVerified: d.emailVerified ?? d.email_verified ?? true,
     // Staff suspension. A missing value (older saved session) means
     // not suspended, so existing drivers keep working.
     suspended: d.suspended ?? false,
@@ -282,6 +291,9 @@ export const saveSupabaseKey = (key) => apiCall('saveSupabaseKey', { key })
 
 export const loginDriver = (loginId, password) => apiCall('loginDriver', { loginId, password })
 export const registerDriver = (body) => apiCall('registerDriver', body)
+export const sendDriverEmailOtp = (token) => apiCall('sendDriverEmailOtp', { token })
+export const verifyDriverEmailOtp = (token, code) =>
+  apiCall('verifyDriverEmailOtp', { token, code })
 export const resetDriverPassword = (loginId, newPassword) =>
   apiCall('resetDriverPassword', { loginId, newPassword })
 export const logoutDriver = (token) => apiCall('logoutDriver', { token })

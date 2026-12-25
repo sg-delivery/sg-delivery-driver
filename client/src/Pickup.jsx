@@ -246,6 +246,7 @@ function JobCard({ order, disabled, disabledReason, onAccept, highlighted, gps }
       <div className="flex items-center justify-between gap-3 border-t border-gray-100 px-3 py-2.5">
         <div className="font-bold text-gray-900">
           {fmtCents(order.fareCents)}
+          {(order.discountCents || 0) > 0 && <span className="block text-[11px] font-semibold text-green-700">NEWYEAR15 -{fmtCents(order.discountCents)} · Collect {String(order.paymentMethod||'').toLowerCase()==='card' ? 'S$0.00 (card paid)' : fmtCents(order.discountedFareCents ?? order.fareCents)}</span>}
           <span className="font-semibold text-gray-500"> | {isTodaySg(when) ? 'SAME DAY' : payLabel}</span>
           {isTodaySg(when) && <span className="block text-[11px] font-semibold text-gray-400">{payLabel}</span>}
         </div>

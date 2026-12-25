@@ -117,7 +117,9 @@ function ErpSection({ order, onChanged }) {
 
   const charges = Array.isArray(order.erpCharges) ? order.erpCharges : []
   const erpTotal = Number(order.erpTotalCents) || 0
-  const fare = Number(order.fareCents) || 0
+  const fare = Number(order.discountedFareCents ?? order.fareCents) || 0
+  const fullFare = Number(order.fareCents) || 0
+  const discount = Number(order.discountCents) || 0
   const isPickedUp = order.status === 'picked_up'
   const payMethod = String(order.paymentMethod || '').toLowerCase()
   const prepaid = payMethod === 'card' || payMethod === 'wallet'
@@ -170,7 +172,7 @@ function ErpSection({ order, onChanged }) {
       <div className="text-xs font-bold text-amber-800">ERP — Electronic Road Pricing</div>
       <div className="mt-2 text-sm space-y-1">
         <div className="flex justify-between">
-          <span className="text-gray-500">Fare</span>
+          <span className="text-gray-500">Fare{discount > 0 ? ` (full ${fmtCents(fullFare)}, NEWYEAR15 -${fmtCents(discount)})` : ''}</span>
           <span className="font-semibold">{fmtCents(fare)}</span>
         </div>
         <div className="flex justify-between">
@@ -206,7 +208,7 @@ function ErpSection({ order, onChanged }) {
         <p className="mt-2 text-xs text-gray-700">
           {prepaid
             ? `Fare already paid by ${payMethod}. Collect ${fmtCents(erpTotal)} extra in cash on delivery for the ERP.`
-            : `Collect ${fmtCents(fare + erpTotal)} in cash on delivery (fare ${fmtCents(fare)} + ERP ${fmtCents(erpTotal)}).`}
+            : `Collect ${fmtCents(fare + erpTotal)} in cash on delivery (fare after discount ${fmtCents(fare)} + ERP ${fmtCents(erpTotal)}). Your payout is on full fare.`}
         </p>
       )}
       {isPickedUp && (
@@ -349,6 +351,7 @@ function WorkingCard({ order, gps, highlighted, onChanged, onOpenAdminChat }) {
         <div>
           <div className="text-xs text-gray-500">{order.sgNumber}</div>
           <div className="font-bold text-lg">{fmtCents(order.fareCents)}</div>
+          {(order.discountCents || 0) > 0 && <div className="text-xs font-semibold text-green-700">NEWYEAR15 -{fmtCents(order.discountCents)} · Collect {String(order.paymentMethod||'').toLowerCase()==='card' ? 'S$0.00 fare (card paid)' : fmtCents(order.discountedFareCents ?? order.fareCents)} · Payout on full fare</div>}
           <div className="text-xs text-gray-500">
             {order.pickupAt ? `Pickup ${formatDateTime(order.pickupAt)} · ` : ''}
             {statusLabel(order.status)}
@@ -658,7 +661,7 @@ function PastOrderCard({ order }) {
         {vehicleLabel(order.vehicle)} · {order.paymentMethod || '—'}
         {order.createdAt ? ` · ${formatDateTime(order.createdAt)}` : ''}
         {Number(order.erpTotalCents) > 0 &&
-          ` · ERP ${fmtCents(order.erpTotalCents)} (total ${fmtCents((Number(order.fareCents) || 0) + Number(order.erpTotalCents))})`}
+          ` · ERP ${fmtCents(order.erpTotalCents)} (collect total ${fmtCents((Number(order.discountedFareCents ?? order.fareCents) || 0) + Number(order.erpTotalCents))})`}
       </div>
       {order.status === 'cancelled' && order.cancelReason && (
         <div className="text-xs text-red-600 mt-1">
