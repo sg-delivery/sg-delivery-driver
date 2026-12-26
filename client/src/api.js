@@ -137,6 +137,7 @@ export function normOrder(o) {
     distanceKm: o.distance_km ?? o.distanceKm ?? null,
     cancelledBy: o.cancelled_by ?? o.cancelledBy ?? '',
     cancelReason: o.cancel_reason ?? o.cancelReason ?? '',
+    refundNeeded: o.refundNeeded ?? o.paymentStatus === 'refund_needed',
     itemDescription: o.item_description ?? o.itemDescription ?? '',
     itemCategory: o.item_category ?? o.itemCategory ?? null,
     notes: o.notes ?? o.booking_notes ?? '',
