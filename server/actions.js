@@ -4,6 +4,7 @@
 // quotes or creates an order and never takes a card payment (SPEC §0, §12).
 const crypto = require('crypto');
 const sb = require('./supabase');
+const autoCancel = require('./auto-cancel');
 const store = require('./store');
 const auth = require('./auth');
 const search = require('./search');
@@ -24,6 +25,17 @@ function requireFields(body, fields) {
     }
   }
 }
+
+
+const autoCancelAdapter = {
+  listSearching: () => sb.get('delivery_orders', {
+    select: 'id,status,created_at,scheduled_at,pickup_at,pickup_window_start,pickup_window_end,driver_phone,driver_name,accepted_at,payment_method,payment_status',
+    status: 'eq.searching', order: 'created_at.asc', limit: '1000',
+  }),
+  cancelIfSearching: (row, patch) => sb.patch('delivery_orders', patch, {
+    id: `eq.${row.id}`, status: 'eq.searching',
+  }),
+};
 
 function tokenFrom(body) {
   return body.token || body.driverToken || '';
@@ -210,6 +222,7 @@ async function shapeOrder(row, rank) {
     paymentGateway: row.payment_gateway,
     paymentReference: row.payment_reference,
     paymentStatus: row.payment_status,
+    refundNeeded: row.payment_status === 'refund_needed',
     cardBrand: row.card_brand,
     cardLast4: row.card_last4,
     customerName: row.customer_name,
@@ -1048,6 +1061,7 @@ function jobPassesPrefs(order, prefs, distancePick, gps) {
 
 async function listOrders(body) {
   const { driver } = await requireDriver(body);
+  await autoCancel.sweepExpiredOrdersSafely(autoCancelAdapter);
   // Unapproved drivers see no jobs at all (their own list is empty too —
   // they cannot have accepted one before approval).
   requireApproved(driver);
@@ -1175,6 +1189,7 @@ function queueAccept(phone, work) {
 
 async function acceptOrder(body) {
   const { driver } = await requireDriver(body);
+  await autoCancel.sweepExpiredOrdersSafely(autoCancelAdapter);
   return queueAccept(driver.phone, () => acceptOrderForDriver(body, driver));
 }
 
@@ -2333,4 +2348,4 @@ const ACTIONS = {
   getDriverRoute,
 };
 
-module.exports = { ACTIONS, _test: { jobPassesPrefs } };
+module.exports = { ACTIONS, autoCancelAdapter, _test: { jobPassesPrefs } };
