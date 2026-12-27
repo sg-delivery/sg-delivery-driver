@@ -172,21 +172,38 @@ export function wazeDirUrl(address, lat, lng) {
   return `https://waze.com/ul?q=${encodeURIComponent(destText(address))}&navigate=yes`
 }
 
-// 2026 CPF Board Platform Workers Act worker rates by age band
-// (statement display only). Used only for the "Withheld earnings for
-// CPF" line on statements, which the live app shows for the driver's
-// records — not an actual deduction. Must match the server's bands
-// (server/actions.js cpfRateForAge); the server's rate wins when the
-// statement carries one.
-export function cpfRateForAge(age) {
-  if (age === null || age === undefined || Number.isNaN(age)) return null
-  if (age <= 35) return 13
-  if (age <= 45) return 14
-  if (age <= 50) return 15
-  if (age <= 60) return 15.5
-  if (age <= 65) return 12.5
-  if (age <= 70) return 9.5
-  return 5.5
+// Platform-worker CPF is calculated on the server (server/cpf.js:
+// 2025-2029 table, increased vs MediSave-only cohorts, FEDA, monthly
+// thresholds). The client never computes a CPF rate itself — the old
+// 2026-only flat rate is gone. These helpers only label what the
+// server sent; when the server sends no CPF detail, the UI says the
+// estimate is unavailable instead of inventing one.
+export function cpfCohortLabel(cohort) {
+  if (cohort === 'increased') return 'Increased CPF contributions'
+  if (cohort === 'medisave_only') return 'MediSave only (not opted in)'
+  return 'CPF cohort not known'
+}
+
+export function cpfThresholdLabel(band) {
+  switch (band) {
+    case 'nil':
+      return 'Net earnings at/below the threshold — no CPF this month'
+    case 'operator_only':
+      return 'Operator contribution only at this net-earnings level'
+    case 'phase_in':
+      return 'Phase-in band (net earnings S$500–S$750)'
+    case 'full':
+      return 'Full rate (net earnings above S$750)'
+    case 'pre_2025':
+      return 'Before the platform-worker CPF scheme (2025)'
+    default:
+      return ''
+  }
+}
+
+export function fmtPercent(value) {
+  if (value === null || value === undefined || Number.isNaN(Number(value))) return '—'
+  return `${Number(value)}%`
 }
 
 export function ageFromDob(dob) {

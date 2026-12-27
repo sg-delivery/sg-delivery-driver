@@ -196,6 +196,10 @@ export function normDriver(d) {
     // not suspended, so existing drivers keep working.
     suspended: d.suspended ?? false,
     suspendedReason: d.suspended_reason ?? d.suspendedReason ?? '',
+    // Platform-worker CPF (server cpf.js). Missing (older saved
+    // session / pre-SQL columns) reads as not opted in.
+    cpfOptIn: d.cpf_opt_in ?? d.cpfOptIn ?? false,
+    cpfOptInAt: d.cpf_opt_in_at ?? d.cpfOptInAt ?? null,
   }
 }
 
@@ -267,8 +271,22 @@ export function normWallet(d) {
     availableCents: w.available_cents ?? w.availableCents ?? 0,
     completedJobs: w.completed_jobs ?? w.completedJobs ?? 0,
     totalFaresCents: w.total_fares_cents ?? w.totalFaresCents ?? 0,
-    pendingCents: w.pending_cents ?? w.pendingCents ?? 0,
-    paidCents: w.paid_cents ?? w.paidCents ?? 0,
+    pendingCents: w.pending_cents ?? w.pendingCents ?? w.pendingWithdrawalsCents ?? 0,
+    paidCents: w.paid_cents ?? w.paidCents ?? w.paidWithdrawalsCents ?? 0,
+    // CPF / cash (server cpf.js). Null when the server cannot compute
+    // CPF (date of birth not on file) or is an older server — the UI
+    // must say so, never substitute a client-side rate.
+    cashCollectedCents: w.cashCollectedCents ?? w.cash_collected_cents ?? null,
+    erpCents: w.erpCents ?? w.erp_cents ?? null,
+    cpfReserveCents: w.cpfReserveCents ?? w.cpf_reserve_cents ?? null,
+    cpfBlockedCents: w.cpfBlockedCents ?? w.cpf_blocked_cents ?? null,
+    // Real withdrawal cap after the CPF hold. Older server without the
+    // hold: fall back to available-after-CPF, then raw available.
+    withdrawableCents: w.withdrawableCents ?? w.withdrawable_cents
+      ?? w.availableAfterCpfCents ?? w.available_after_cpf_cents
+      ?? w.available_cents ?? w.availableCents ?? 0,
+    availableAfterCpfCents: w.availableAfterCpfCents ?? w.available_after_cpf_cents ?? null,
+    cpf: w.cpf ?? null,
   }
 }
 

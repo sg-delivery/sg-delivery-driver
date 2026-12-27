@@ -11,9 +11,10 @@ import {
 } from './api'
 import { ErrorBox, inputCls, labelCls, primaryBtn, secondaryBtn } from './Auth'
 import {
-  ageFromDob,
-  cpfRateForAge,
+  cpfCohortLabel,
+  cpfThresholdLabel,
   fmtCents,
+  fmtPercent,
   formatDate,
   SG_BANKS,
 } from './utils'
@@ -92,9 +93,96 @@ function normStatement(d, period) {
     totalPaymentCents: cents(s.total_payment_cents ?? s.totalPaymentCents),
     cpfRate: s.cpf_rate ?? s.cpfRate ?? null,
     cpfCents: cents(s.cpf_cents ?? s.cpfCents ?? s.cpfWithheldCents ?? s.cpf_withheld_cents ?? s.withheld_cpf_cents ?? s.withheldCpfCents),
+    // Server CPF detail (server/cpf.js). Null on an older server —
+    // the UI then says the estimate is unavailable, never a local rate.
+    cpf: s.cpf ?? null,
+    cpfLabel: s.cpfLabel ?? s.cpf_label ?? '',
+    cpfIsEstimate: s.cpfIsEstimate ?? s.cpf_is_estimate ?? false,
+    erpCents: cents(s.erpCents ?? s.erp_cents),
+    bonusCents: cents(s.bonusCents ?? s.bonus_cents),
+    grossEarningsCents: cents(s.grossEarningsCents ?? s.gross_earnings_cents),
+    cashCollectedCents: cents(s.cashCollectedCents ?? s.cash_collected_cents),
     deductions: Array.isArray(s.deductions) ? s.deductions : [],
     activity: Array.isArray(s.activity) ? s.activity : Array.isArray(s.jobs) ? s.jobs : Array.isArray(d.activity) ? d.activity : [],
   }
+}
+
+function DetailRow({ label, value, bold }) {
+  return (
+    <div className="flex justify-between text-sm">
+      <span className="text-gray-500">{label}</span>
+      <span className={bold ? 'font-bold' : 'font-semibold'}>{value}</span>
+    </div>
+  )
+}
+
+// Server-computed platform-worker CPF for one calendar month. Shows
+// gross -> FEDA -> net earnings -> worker/operator/total with rates.
+// Honest fallbacks: no server detail, or date of birth not on file.
+function CpfBreakdown({ cpf, label }) {
+  if (!cpf) {
+    return (
+      <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-2">
+        <div className="font-bold">CPF</div>
+        <p className="text-sm text-gray-500">
+          CPF estimate is not available from the server yet.
+        </p>
+      </div>
+    )
+  }
+  if (!cpf.available) {
+    return (
+      <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-2">
+        <div className="font-bold">CPF</div>
+        <p className="text-sm text-gray-500">
+          Your date of birth is not on file, so CPF cannot be computed.
+          Please tell our staff so they can update your profile.
+        </p>
+      </div>
+    )
+  }
+  const money = (v) => (v === null || v === undefined ? '—' : fmtCents(v))
+  return (
+    <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-2">
+      <div className="font-bold">{label || 'CPF'}</div>
+      <div className="text-xs text-gray-500">
+        {cpfCohortLabel(cpf.cohort)}
+        {cpf.ageBand ? ` · Age ${cpf.ageBand}` : ''}
+        {cpf.monthKey ? ` · ${cpf.monthKey}` : ''}
+      </div>
+      <DetailRow label="Gross earnings (driver share + ERP + bonuses)" value={money(cpf.grossCents)} />
+      <DetailRow label="Less FEDA (fixed expense deduction)" value={cpf.fedaCents != null ? `−${fmtCents(cpf.fedaCents)}` : '—'} />
+      <DetailRow label="Net earnings" value={money(cpf.netEarningsCents)} />
+      {cpf.ceilingApplied && (
+        <DetailRow label="Net earnings after S$102,000 annual ceiling" value={money(cpf.cappedNetEarningsCents)} />
+      )}
+      <DetailRow
+        label={`Worker CPF share · ${fmtPercent(cpf.workerPercent)}`}
+        value={money(cpf.workerCents)}
+      />
+      <DetailRow
+        label={`Operator CPF share · ${fmtPercent(cpf.operatorPercent)}`}
+        value={money(cpf.operatorCents)}
+      />
+      <DetailRow
+        label={`Total CPF · ${fmtPercent(cpf.totalPercent)}`}
+        value={money(cpf.totalCents)}
+        bold
+      />
+      {cpf.cashCollectedCents != null && (
+        <DetailRow label="Cash collected this month" value={money(cpf.cashCollectedCents)} />
+      )}
+      {cpfThresholdLabel(cpf.thresholdBand) && (
+        <p className="text-xs text-gray-500">{cpfThresholdLabel(cpf.thresholdBand)}.</p>
+      )}
+      <p className="text-xs text-gray-500">
+        Estimate — the worker share is held back from wallet withdrawals.
+        No money is sent to CPF Board by this app yet.
+        Cash and card earnings both count; cash already collected does not
+        reduce CPF.
+      </p>
+    </div>
+  )
 }
 
 function StatementDetail({ period, driver, onBack }) {
@@ -123,10 +211,6 @@ function StatementDetail({ period, driver, onBack }) {
     }
   }, [period])
 
-  const cpfRate =
-    stmt?.cpfRate ??
-    (driver?.dateOfBirth ? cpfRateForAge(ageFromDob(driver.dateOfBirth)) : null)
-  const cpfCents = stmt?.cpfCents
 
   return (
     <div className="space-y-3">
@@ -160,11 +244,23 @@ function StatementDetail({ period, driver, onBack }) {
               </span>
             </div>
             <div className="flex justify-between text-sm">
-              <span className="text-gray-500">Income</span>
+              <span className="text-gray-500">Driver share (85% − S$0.50 per job)</span>
               <span className="font-semibold">
                 {stmt.incomeCents !== null ? fmtCents(stmt.incomeCents) : 'S$0.00'}
               </span>
             </div>
+            {stmt.erpCents !== null && stmt.erpCents > 0 && (
+              <DetailRow label="ERP (100% to driver)" value={fmtCents(stmt.erpCents)} />
+            )}
+            {stmt.bonusCents !== null && stmt.bonusCents > 0 && (
+              <DetailRow label="Promotion bonuses" value={fmtCents(stmt.bonusCents)} />
+            )}
+            {stmt.grossEarningsCents !== null && (
+              <DetailRow label="Gross earnings" value={fmtCents(stmt.grossEarningsCents)} bold />
+            )}
+            {stmt.cashCollectedCents !== null && (
+              <DetailRow label="Cash collected in this period" value={fmtCents(stmt.cashCollectedCents)} />
+            )}
           </div>
 
           <div className="rounded-2xl bg-white border border-gray-200 p-4 space-y-2">
@@ -181,22 +277,6 @@ function StatementDetail({ period, driver, onBack }) {
                 <span className="font-semibold">−{fmtCents(stmt.subagentShareCents)}</span>
               </div>
             )}
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-500">
-                Withheld earnings for CPF{cpfRate !== null ? ` · ${cpfRate}%` : ''}
-              </span>
-              <span className="font-semibold">
-                {cpfCents !== null && cpfCents !== undefined
-                  ? fmtCents(cpfCents)
-                  : cpfRate !== null
-                    ? 'S$0.00'
-                    : 'Not tracked'}
-              </span>
-            </div>
-            <p className="text-xs text-gray-500">
-              The CPF line is for your records only — it is not an actual CPF deduction from
-              this app.
-            </p>
             {stmt.deductions.map((d, i) => (
               <div key={i} className="flex justify-between text-sm">
                 <span className="text-gray-500">{d.label || d.name || 'Adjustment'}</span>
@@ -204,12 +284,24 @@ function StatementDetail({ period, driver, onBack }) {
               </div>
             ))}
             <div className="flex justify-between text-sm border-t border-gray-100 pt-2">
-              <span className="text-gray-500">Payout for this period</span>
+              <span className="text-gray-500">
+                {period.kind === 'monthly'
+                  ? 'Gross earnings minus worker CPF share'
+                  : 'Gross earnings for this period'}
+              </span>
               <span className="font-bold">
                 {fmtCents(stmt.totalPaymentCents ?? stmt.payoutCents ?? 0)}
               </span>
             </div>
+            {period.kind !== 'monthly' && (
+              <p className="text-xs text-gray-500">
+                CPF is calculated monthly, so it is shown month-to-date below
+                and is not deducted from this {period.kind === 'daily' ? 'day' : 'week'}.
+              </p>
+            )}
           </div>
+
+          <CpfBreakdown cpf={stmt.cpf} label={stmt.cpfLabel || 'CPF'} />
 
           <div className="rounded-2xl bg-white border border-gray-200 p-4">
             <div className="font-bold mb-2">Activity</div>
@@ -293,8 +385,12 @@ export default function Wallet({ driver, onDriverChanged }) {
       setCashError('Enter an amount to withdraw.')
       return
     }
-    if (wallet && cents > wallet.availableCents) {
-      setCashError(`You can withdraw up to ${fmtCents(wallet.availableCents)}.`)
+    if (wallet && cents > wallet.withdrawableCents) {
+      setCashError(
+        wallet.cpfReserveCents === null || wallet.cpfReserveCents === undefined
+          ? 'Withdrawals are blocked because your date of birth is not on file, so your CPF reserve cannot be computed. Please tell our staff.'
+          : `You can withdraw up to ${fmtCents(wallet.withdrawableCents)}. ${fmtCents(wallet.cpfBlockedCents ?? wallet.cpfReserveCents)} is held back for your CPF reserve and cannot be withdrawn.`,
+      )
       return
     }
     if (!driver?.bankName || !driver?.bankAccountNumber) {
@@ -352,6 +448,12 @@ export default function Wallet({ driver, onDriverChanged }) {
         <div className="text-xs opacity-80 mt-1">
           Earnings after the 15% + S$0.50 platform share per job, minus pending and paid
           withdrawals.
+          {wallet && wallet.cpfReserveCents !== null && wallet.cpfReserveCents !== undefined ? (
+            <> CPF reserve {fmtCents(wallet.cpfBlockedCents ?? wallet.cpfReserveCents)} is
+            held back — you can withdraw up to {fmtCents(wallet.withdrawableCents)}.</>
+          ) : wallet ? (
+            <> Withdrawals are blocked until your date of birth is on file for CPF.</>
+          ) : null}
         </div>
         <div className="flex gap-2 mt-4">
           <button
@@ -364,7 +466,7 @@ export default function Wallet({ driver, onDriverChanged }) {
           <button
             type="button"
             onClick={() => setCashOut((s) => !s)}
-            disabled={!wallet || wallet.availableCents <= 0}
+            disabled={!wallet || wallet.withdrawableCents <= 0}
             className="flex-1 rounded-lg bg-white py-2.5 text-sm font-semibold text-brand-700 disabled:opacity-50"
           >
             Cash out
@@ -393,7 +495,49 @@ export default function Wallet({ driver, onDriverChanged }) {
             <span className="text-gray-500">Available balance</span>
             <span className="font-semibold">{fmtCents(wallet.availableCents)}</span>
           </div>
+          {wallet.cashCollectedCents !== null && wallet.cashCollectedCents !== undefined && (
+            <div className="flex justify-between">
+              <span className="text-gray-500">Cash collected (all time)</span>
+              <span className="font-semibold">{fmtCents(wallet.cashCollectedCents)}</span>
+            </div>
+          )}
+          {wallet.cpf ? (
+            <>
+              <div className="flex justify-between">
+                <span className="text-gray-500">
+                  CPF reserve estimate (last + this month, worker share)
+                </span>
+                <span className="font-semibold">
+                  {wallet.cpfReserveCents !== null && wallet.cpfReserveCents !== undefined
+                    ? fmtCents(wallet.cpfReserveCents)
+                    : 'Not available'}
+                </span>
+              </div>
+              {wallet.availableAfterCpfCents !== null && wallet.availableAfterCpfCents !== undefined && (
+                <div className="flex justify-between">
+                  <span className="text-gray-500">Available after CPF reserve</span>
+                  <span className="font-semibold">{fmtCents(wallet.availableAfterCpfCents)}</span>
+                </div>
+              )}
+              <p className="text-xs text-gray-500">
+                The CPF reserve (worker share, last + this month) is held back
+                from withdrawals — you can withdraw up to the amount after the
+                CPF reserve. No money is sent to CPF Board by this app yet.
+              </p>
+            </>
+          ) : (
+            <p className="text-xs text-gray-500">
+              CPF estimate is not available from the server yet.
+            </p>
+          )}
         </div>
+      )}
+
+      {showDetails && wallet && wallet.cpf && (
+        <CpfBreakdown
+          cpf={wallet.cpf.currentMonth}
+          label="CPF this month (estimate)"
+        />
       )}
 
       {cashOut && (
@@ -403,6 +547,13 @@ export default function Wallet({ driver, onDriverChanged }) {
             Withdraw to your saved bank: {driver?.bankName || '—'}
             {driver?.bankAccountNumber ? ` ····${driver.bankAccountNumber.slice(-4)}` : ' (no bank saved yet)'}
           </p>
+          {wallet && (
+            <p className="text-xs text-gray-500">
+              {wallet.cpfReserveCents !== null && wallet.cpfReserveCents !== undefined
+                ? `CPF reserve held back ${fmtCents(wallet.cpfBlockedCents ?? wallet.cpfReserveCents)} · you can withdraw up to ${fmtCents(wallet.withdrawableCents)}.`
+                : 'Withdrawals are blocked because your date of birth is not on file, so your CPF reserve cannot be computed. Please tell our staff.'}
+            </p>
+          )}
           <ErrorBox error={cashError} />
           {cashNotice && <div className="rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm text-green-700">{cashNotice}</div>}
           <div>
