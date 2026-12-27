@@ -11,6 +11,7 @@ const search = require('./search');
 const ai = require('./ai');
 const erp = require('./erp');
 const promotion = require('./promotion');
+const cpf = require('./cpf');
 
 function err(message, status = 400) {
   const e = new Error(message);
@@ -340,7 +341,91 @@ function driverShareCents(fareCents) {
   return Math.max(0, Math.round(Number(fareCents) * 0.85) - 50);
 }
 
-async function computeWallet(driver) {
+// --- CPF / cash helpers -----------------------------------------------------
+// Gross earnings assumption for CPF (see server/cpf.js): driver share
+// (85% of fare - S$0.50) + ERP total + promotion bonuses in the month.
+// FEDA is per order by the order's vehicle; a bonus takes the driver's
+// mode of transport and is attributed to the month of its period start.
+// Cash and card both count as gross; cash already collected by the
+// driver does not reduce CPF.
+function orderDiscountCents(row) {
+  const m = /^promo15:(\d+)$/.exec(String((row && row.vehicle_type) || ''));
+  return m ? Number(m[1]) : 0;
+}
+
+function orderErpCents(row) {
+  return row && row.erp_total_cents != null ? Number(row.erp_total_cents) || 0 : 0;
+}
+
+function orderGrossCents(row) {
+  const fare = row && row.fare_cents != null ? Number(row.fare_cents) : 0;
+  return driverShareCents(fare) + orderErpCents(row);
+}
+
+// Cash physically collected by the driver on a delivered order: the
+// discounted fare on a cash order, plus ERP on every order (ERP is
+// collected in cash on delivery even for card orders — see erp.js).
+function orderCashCollectedCents(row) {
+  const fare = row && row.fare_cents != null ? Number(row.fare_cents) : 0;
+  const isCard = String((row && row.payment_method) || '').toLowerCase() === 'card';
+  const fareCash = isCard ? 0 : Math.max(0, fare - orderDiscountCents(row));
+  return fareCash + orderErpCents(row);
+}
+
+function isMissingColumnError(e) {
+  return Boolean(e) && (e.code === 'PGRST204'
+    || /could not find the .* column|column .* does not exist|schema cache/i.test(String(e.message || '')));
+}
+
+// Delivered orders with the columns CPF/wallet maths need. Explicit
+// selects fail wholesale when a column does not exist yet (erp_total_cents
+// pre-SQL), so fall back to narrower selects instead of breaking the
+// wallet. Missing ERP/vehicle then read as 0 / unknown-FEDA, honestly.
+async function fetchDeliveredOrders(phone) {
+  const selects = [
+    'id,fare_cents,vehicle,vehicle_type,payment_method,erp_total_cents,delivered_at,created_at',
+    'id,fare_cents,vehicle,vehicle_type,payment_method,delivered_at,created_at',
+    'id,fare_cents,vehicle,payment_method,delivered_at,created_at',
+    'id,fare_cents,delivered_at,created_at',
+  ];
+  let lastError = null;
+  for (const select of selects) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const rows = await sb.get('delivery_orders', {
+        select,
+        driver_phone: `eq.${phone}`,
+        status: 'eq.delivered',
+        order: 'created_at.desc',
+        limit: '10000',
+      });
+      return rows || [];
+    } catch (e) {
+      if (!isMissingColumnError(e)) throw e;
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
+
+function cpfOrderRows(delivered) {
+  return (delivered || []).map((o) => ({
+    dateMs: promotion.parseTimestampMs(o.delivered_at || o.created_at),
+    grossCents: orderGrossCents(o),
+    vehicle: o.vehicle,
+    erpCents: orderErpCents(o),
+    cashCollectedCents: orderCashCollectedCents(o),
+  }));
+}
+
+function cpfBonusRows(bonusRows) {
+  return (bonusRows || []).map((b) => ({
+    periodStart: String(b.period_start || '').slice(0, 10),
+    bonusCents: Number(b.bonus_cents) || 0,
+  }));
+}
+
+async function computeWallet(driver, nowMs = Date.now()) {
   const phone = driver.phone;
   // Promotion bonuses: credit any finished weekday/weekend periods first
   // (lazy, insert-ignore-duplicates), then add credited bonuses to the
@@ -348,19 +433,19 @@ async function computeWallet(driver) {
   // promotion tables do not exist yet, bonuses read as 0 and the wallet
   // maths below is exactly as before.
   await promotion.ensureCredits(sb, phone);
-  const bonusCents = await promotion.sumBonusCents(sb, phone);
-  const delivered = await sb.get('delivery_orders', {
-    select: 'id,fare_cents',
-    driver_phone: `eq.${phone}`,
-    status: 'eq.delivered',
-    limit: '1000',
-  });
+  const bonusRows = await promotion.fetchBonusRows(sb, phone);
+  const bonusCents = (bonusRows || []).reduce((sum, b) => sum + (Number(b.bonus_cents) || 0), 0);
+  const delivered = await fetchDeliveredOrders(phone);
   let earnedCents = 0;
   let totalFaresCents = 0;
-  for (const o of delivered || []) {
+  let cashCollectedCents = 0;
+  let erpCents = 0;
+  for (const o of delivered) {
     const fare = o.fare_cents != null ? Number(o.fare_cents) : 0;
     totalFaresCents += fare;
     earnedCents += driverShareCents(fare);
+    cashCollectedCents += orderCashCollectedCents(o);
+    erpCents += orderErpCents(o);
   }
   const withdrawals = await sb.get('delivery_withdrawals', {
     select: 'amount_cents,status',
@@ -380,16 +465,71 @@ async function computeWallet(driver) {
   // A rejected withdrawal returns its amount to the balance (it is never
   // subtracted). A balance of 0 after withdrawing the full payout is
   // correct, not a bug.
+  // availableCents = earnings + bonuses - pending/paid withdrawals.
+  // The CPF reserve is then HELD BACK from withdrawals (Jayson approved
+  // 2026-12-27: "Yes block CPF withdrawal") — see withdrawableCents
+  // below. Cash already collected is still not deducted here (separate
+  // policy), and ERP is not added to availableCents.
   const availableCents = earnedCents + bonusCents - pendingWithdrawalsCents - paidWithdrawalsCents;
+
+  // Reserve estimate = worker CPF share for the previous + current
+  // calendar months (no submission ledger exists yet, so older months
+  // are not reserved here). Null when the driver's date of birth is not
+  // on file — shown honestly, never as a computed S$0.
+  const currentMonthKey = cpf.monthKeyFromMs(nowMs);
+  const previousMonthKey = cpf.addMonthsToKey(currentMonthKey, -1);
+  const buckets = cpf.aggregateMonthlyEarnings({
+    orders: cpfOrderRows(delivered),
+    bonuses: cpfBonusRows(bonusRows),
+    driverMode: driver.mode_of_transport,
+  });
+  const cpfByMonth = cpf.calculateCpfByMonth(buckets, driver, [previousMonthKey, currentMonthKey]);
+  const currentMonthCpf = cpfByMonth[currentMonthKey];
+  const previousMonthCpf = cpfByMonth[previousMonthKey];
+  const cpfReserveCents = cpf.cpfReserveCents([previousMonthCpf, currentMonthCpf]);
+  // Withdrawal cap after the CPF hold. Unknown reserve (no date of
+  // birth on file) blocks withdrawal until admin records the DOB, so
+  // the worker CPF share can never be cashed out by mistake.
+  const cpfHold = cpf.withdrawableAfterCpfReserve(availableCents, cpfReserveCents);
+  const withdrawableCents = cpfHold.withdrawableCents;
+
   return {
     earnedCents,
     bonusCents,
     availableCents,
-    completedJobs: (delivered || []).length,
+    completedJobs: delivered.length,
     totalFaresCents,
     pendingWithdrawalsCents,
     paidWithdrawalsCents,
     rejectedWithdrawalsCents,
+    // All-time cash the driver has physically collected (see
+    // orderCashCollectedCents). Display only; not deducted above.
+    cashCollectedCents,
+    erpCents,
+    cpfReserveCents,
+    cpfBlockedCents: cpfHold.cpfBlockedCents,
+    withdrawableCents,
+    availableAfterCpfCents: withdrawableCents,
+    cpf: {
+      available: Boolean(currentMonthCpf && currentMonthCpf.available),
+      reason: currentMonthCpf ? currentMonthCpf.reason : 'date_of_birth_not_on_file',
+      cohort: currentMonthCpf ? currentMonthCpf.cohort : null,
+      cpfOptIn: driver.cpf_opt_in === true,
+      cpfOptInAt: driver.cpf_opt_in_at || null,
+      dateOfBirth: driver.date_of_birth || null,
+      reserveCents: cpfReserveCents,
+      reserveMonths: [previousMonthKey, currentMonthKey],
+      previousMonth: previousMonthCpf,
+      currentMonth: currentMonthCpf,
+      reserveIsDisplayOnly: false,
+      withdrawalCapUnchanged: false,
+      reserveKnown: cpfHold.reserveKnown,
+      blockedCents: cpfHold.cpfBlockedCents,
+      withdrawableCents,
+      note: cpfHold.reserveKnown
+        ? 'Your CPF reserve (worker share, last + this month) is held back from withdrawals. You can withdraw up to the amount after the CPF reserve. No money is sent to CPF Board by this app yet.'
+        : 'Your date of birth is not on file, so your CPF reserve cannot be computed and withdrawals are blocked. Please tell our staff so they can record your date of birth.',
+    },
   };
 }
 
@@ -498,28 +638,9 @@ function parseStrictDate(dateStr) {
   return ms;
 }
 
-function ageAt(dateOfBirth, atMs) {
-  if (!dateOfBirth) return null;
-  const dob = new Date(String(dateOfBirth).trim());
-  if (Number.isNaN(dob.getTime())) return null;
-  const at = new Date(atMs + SGT_OFFSET_MS);
-  let age = at.getUTCFullYear() - dob.getUTCFullYear();
-  const monthDiff = at.getUTCMonth() - dob.getUTCMonth();
-  if (monthDiff < 0 || (monthDiff === 0 && at.getUTCDate() < dob.getUTCDate())) age -= 1;
-  return age;
-}
-
-// 2026 CPF Board Platform Workers Act worker rates by age band.
-function cpfRateForAge(age) {
-  if (age === null || age === undefined) return null;
-  if (age <= 35) return 13;
-  if (age <= 45) return 14;
-  if (age <= 50) return 15;
-  if (age <= 60) return 15.5;
-  if (age <= 65) return 12.5;
-  if (age <= 70) return 9.5;
-  return 5.5;
-}
+// CPF rates/thresholds/FEDA live in server/cpf.js (2025-2029 table,
+// increased vs MediSave-only cohorts). The old 2026-only flat worker
+// rate on driver share is gone — statements and wallet use cpf.js.
 
 // ============================ Auth / account ============================
 
@@ -747,7 +868,32 @@ async function registerDriver(body) {
     approved: false,
     password_hash: auth.hashPassword(phone, body.password),
   };
-  const inserted = await sb.post('delivery_drivers', row);
+  // CPF opt-in (increased-contribution cohort for drivers born before
+  // 1995). The cpf_opt_in / cpf_opt_in_at columns may not exist yet
+  // (pre-SQL): when the driver opts in, try the insert with them and
+  // retry without on a missing-column error, so sign-up never breaks.
+  // The opt-in is then NOT saved — say so in cpfOptInWarning so admin
+  // can set it later. No opt-in supplied -> columns omitted entirely.
+  const cpfOptIn = body.cpfOptIn === true || body.cpf_opt_in === true;
+  let cpfOptInSaved = false;
+  let cpfOptInWarning = null;
+  let inserted;
+  if (cpfOptIn) {
+    try {
+      inserted = await sb.post('delivery_drivers', {
+        ...row,
+        cpf_opt_in: true,
+        cpf_opt_in_at: new Date().toISOString(),
+      });
+      cpfOptInSaved = true;
+    } catch (e) {
+      if (!isMissingColumnError(e) && !/cpf_opt_in/i.test(String(e.message || ''))) throw e;
+      inserted = await sb.post('delivery_drivers', row);
+      cpfOptInWarning = 'Your CPF opt-in could not be saved yet. Please tell our staff so they can record it.';
+    }
+  } else {
+    inserted = await sb.post('delivery_drivers', row);
+  }
   const created = inserted && inserted[0] ? inserted[0] : await auth.findDriverByLoginId(phone);
   if (!created) err('Your account could not be created. Please try again.');
   const { token } = await auth.createSession(created.id);
@@ -764,7 +910,14 @@ async function registerDriver(body) {
       documentWarnings.push(`${DRIVER_DOCUMENT_TYPES[docType]}: ${e.message}`);
     }
   }
-  return { driver: auth.publicDriver(created), token, documentWarnings };
+  return {
+    driver: auth.publicDriver(created),
+    token,
+    documentWarnings,
+    cpfOptIn,
+    cpfOptInSaved,
+    cpfOptInWarning,
+  };
 }
 
 async function resetDriverPassword(body) {
@@ -862,7 +1015,9 @@ async function getDriverProfile(body) {
       fullName: rest.full_name,
       surname: rest.surname,
       gender: rest.gender,
-      dateOfBirth: rest.date_of_birth,
+      dateOfBirth: rest.date_of_birth || null,
+      cpfOptIn: rest.cpf_opt_in === true,
+      cpfOptInAt: rest.cpf_opt_in_at || null,
       email: rest.email,
       phone: rest.phone,
       homeAddress: rest.home_address,
@@ -1730,8 +1885,13 @@ async function requestWithdrawal(body) {
     err('Please add your bank details in Profile before withdrawing.');
   }
   const wallet = await computeWallet(driver);
-  if (amountCents > wallet.availableCents) {
-    err(`That is more than your available balance of S$${(wallet.availableCents / 100).toFixed(2)}.`);
+  // CPF hold: cap is withdrawableCents (available minus CPF reserve),
+  // never the raw available balance.
+  if (amountCents > wallet.withdrawableCents) {
+    if (!wallet.cpf.reserveKnown) {
+      err('Withdrawals are blocked because your date of birth is not on file, so your CPF reserve cannot be computed. Please tell our staff so they can record your date of birth.');
+    }
+    err(`You can withdraw up to S$${(wallet.withdrawableCents / 100).toFixed(2)}. S$${(wallet.cpfBlockedCents / 100).toFixed(2)} is held back for your CPF reserve (worker share, last + this month) and cannot be withdrawn.`);
   }
   // LIVE: delivery_withdrawals columns are id, driver_id, amount_cents,
   // bank_name, bank_account_masked, status, created_at, decided_at.
@@ -1756,6 +1916,12 @@ async function requestWithdrawal(body) {
       createdAt: row.created_at,
     } : { amountCents, status: 'pending', statusLabel: 'Pending' },
     availableCents: walletAfter.availableCents,
+    cpfReserveCents: walletAfter.cpfReserveCents,
+    cpfBlockedCents: walletAfter.cpfBlockedCents,
+    withdrawableCents: walletAfter.withdrawableCents,
+    availableAfterCpfCents: walletAfter.availableAfterCpfCents,
+    cashCollectedCents: walletAfter.cashCollectedCents,
+    withdrawalCapUnchanged: false,
   };
 }
 
@@ -1834,21 +2000,27 @@ async function getDriverStatements(body) {
   let platformCentsTotal = 0;
   let subagentCentsTotal = 0;
   let adminCentsTotal = 0;
+  let erpCentsTotal = 0;
+  let cashCollectedCentsTotal = 0;
   for (const o of rows || []) {
     // A delivered order counts in the period of its delivery; fall back
     // to created_at when delivered_at is missing.
-    const whenMs = new Date(o.delivered_at || o.created_at).getTime();
-    if (Number.isNaN(whenMs) || whenMs < from || whenMs > to) continue;
+    const whenMs = promotion.parseTimestampMs(o.delivered_at || o.created_at);
+    if (whenMs === null || whenMs < from || whenMs > to) continue;
     const fare = o.fare_cents != null ? Number(o.fare_cents) : 0;
     const share = driverShareCents(fare);
     const platform = fare - share;
     const subagent = hasSubagent ? Math.round(fare * 0.05) : 0;
     const admin = platform - subagent;
+    const erpCents = orderErpCents(o);
+    const cashCollectedCents = orderCashCollectedCents(o);
     grossFaresCents += fare;
     driverShareCentsTotal += share;
     platformCentsTotal += platform;
     subagentCentsTotal += subagent;
     adminCentsTotal += admin;
+    erpCentsTotal += erpCents;
+    cashCollectedCentsTotal += cashCollectedCents;
     const rank = rankMap.get(o.id);
     jobs.push({
       sgId: rank,
@@ -1859,17 +2031,60 @@ async function getDriverStatements(body) {
       route: `${o.pickup_address || ''} → ${o.dropoff_address || ''}`,
       fareCents: fare,
       driverShareCents: share,
+      erpCents,
+      grossCents: share + erpCents,
+      cashCollectedCents,
+      paymentMethod: o.payment_method || null,
       platformCents: platform,
       subagentCents: subagent,
       adminCents: admin,
     });
   }
-  // CPF withholding line — statement only. No money is withheld or moved
-  // by this app, and SG Delivery does not send money to CPF Board.
-  const age = ageAt(driver.date_of_birth, to);
-  const cpfRate = cpfRateForAge(age);
-  const cpfWithheldCents = cpfRate === null ? 0 : Math.round(driverShareCentsTotal * cpfRate / 100);
-  const totalPaymentCents = driverShareCentsTotal - cpfWithheldCents;
+
+  // Promotion bonuses in the period, attributed by period start (the
+  // same attribution CPF uses — see cpf.js).
+  const bonusRows = await promotion.fetchBonusRows(sb, driver.phone);
+  let bonusCentsTotal = 0;
+  for (const b of bonusRows || []) {
+    const ms = cpf.sgtDateToMs(String(b.period_start || '').slice(0, 10));
+    if (ms === null || ms < from || ms > to) continue;
+    bonusCentsTotal += Number(b.bonus_cents) || 0;
+  }
+  // Period gross earnings for CPF purposes: driver share + ERP + bonus.
+  const grossEarningsCents = driverShareCentsTotal + erpCentsTotal + bonusCentsTotal;
+
+  // CPF is a MONTHLY calculation (server/cpf.js), never a per-day or
+  // per-week rate. A monthly statement shows that month's CPF. A daily
+  // or weekly statement shows the month-to-date CPF estimate for the
+  // calendar month containing the period end, counting that month's
+  // earnings from the 1st up to the period end, labelled as such.
+  // Prior months of the year feed the S$102,000 annual NE ceiling.
+  const isMonthly = period === 'monthly';
+  const cpfMonthKey = cpf.monthKeyFromMs(isMonthly ? from : to);
+  const deliveredAll = await fetchDeliveredOrders(driver.phone);
+  const cpfBuckets = cpf.aggregateMonthlyEarnings({
+    orders: cpfOrderRows(deliveredAll),
+    bonuses: cpfBonusRows(bonusRows),
+    driverMode: driver.mode_of_transport,
+    cutoffMs: isMonthly ? null : to,
+  });
+  const cpfByMonth = cpf.calculateCpfByMonth(cpfBuckets, driver, [cpfMonthKey]);
+  const cpfDetail = cpfByMonth[cpfMonthKey];
+  const cpfIsMonthToDateEstimate = !isMonthly;
+  const cpfIsEstimate = cpfIsMonthToDateEstimate
+    || cpfMonthKey === cpf.monthKeyFromMs(Date.now());
+  const monthLabel = new Date(sgtMonthStart(isMonthly ? from : to) + SGT_OFFSET_MS)
+    .toLocaleDateString('en-SG', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const cpfLabel = cpfIsMonthToDateEstimate
+    ? `Month-to-date CPF estimate (${monthLabel}, up to this ${period === 'daily' ? 'day' : 'week'}) — CPF is calculated monthly, not per ${period === 'daily' ? 'day' : 'week'}`
+    : `CPF for ${monthLabel}${cpfIsEstimate ? ' (month in progress — estimate)' : ''}`;
+  const cpfWorkerCents = cpfDetail && cpfDetail.available ? cpfDetail.workerCents : null;
+  // Only a monthly statement nets the worker CPF share against the
+  // period gross; netting a month-to-date figure against one day/week
+  // would misstate the period payout.
+  const totalPaymentCents = isMonthly && cpfWorkerCents !== null
+    ? grossEarningsCents - cpfWorkerCents
+    : grossEarningsCents;
   return {
     period,
     from: new Date(from).toISOString(),
@@ -1878,19 +2093,34 @@ async function getDriverStatements(body) {
     completedJobs: jobs.length,
     grossFaresCents,
     driverShareCents: driverShareCentsTotal,
+    erpCents: erpCentsTotal,
+    bonusCents: bonusCentsTotal,
+    grossEarningsCents,
+    cashCollectedCents: cashCollectedCentsTotal,
     payoutCents: driverShareCentsTotal,
     platformCents: platformCentsTotal,
     subagentCents: subagentCentsTotal,
     adminCents: adminCentsTotal,
-    cpfRate,
-    cpfAge: age,
-    cpfWithheldCents,
+    cpf: cpfDetail,
+    cpfLabel,
+    cpfIsEstimate,
+    cpfIsMonthToDateEstimate,
+    cpfMonthKey,
+    // Back-compat aliases for older clients. cpfRate is the full
+    // (>S$750 NE) worker rate for the cohort/age/year, not a flat
+    // rate applied to this period.
+    cpfRate: cpfDetail ? cpfDetail.workerPercent : null,
+    cpfAge: cpfDetail ? cpfDetail.age : null,
+    cpfWorkerCents,
+    cpfOperatorCents: cpfDetail && cpfDetail.available ? cpfDetail.operatorCents : null,
+    cpfTotalCents: cpfDetail && cpfDetail.available ? cpfDetail.totalCents : null,
+    cpfWithheldCents: cpfWorkerCents === null ? 0 : cpfWorkerCents,
     totalPaymentCents,
     hoursOnline: 'Not tracked',
-    cpfNote: cpfRate === null
-      ? 'Your date of birth is not on file, so the CPF withholding rate cannot be computed for this statement.'
-      : `Withheld earnings for CPF · ${cpfRate}%`,
-    note: 'The CPF withholding line is for this statement only. SG Delivery does not send money to CPF Board.',
+    cpfNote: !cpfDetail || !cpfDetail.available
+      ? 'Your date of birth is not on file, so CPF cannot be computed for this statement.'
+      : cpfLabel,
+    note: 'CPF figures are estimates. The worker CPF share is held back from wallet withdrawals; no money is sent to CPF Board by this app yet.',
   };
 }
 
@@ -2348,4 +2578,8 @@ const ACTIONS = {
   getDriverRoute,
 };
 
-module.exports = { ACTIONS, autoCancelAdapter, _test: { jobPassesPrefs } };
+module.exports = {
+  ACTIONS,
+  autoCancelAdapter,
+  _test: { jobPassesPrefs, orderCashCollectedCents, orderGrossCents, orderDiscountCents, isMissingColumnError },
+};

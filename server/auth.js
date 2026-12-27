@@ -98,11 +98,21 @@ function publicDriver(row) {
     // app; false while the account waits. May be undefined on rows
     // read before the column existed — the client treats that as approved.
     approved: row.approved,
+    // Email OTP: false only for a new driver who has not verified yet.
+    // A missing column (SQL not run / grandfathered row) reads verified.
+    emailVerified: !('email_verified_at' in row) || Boolean(row.email_verified_at),
+    emailVerifiedAt: row.email_verified_at || null,
     // Staff suspension: true while the account is suspended in the
     // Staff app. May be undefined on rows read before the columns
     // existed — the client treats that as not suspended.
     suspended: row.suspended,
     suspendedReason: row.suspended_reason,
+    // Platform-worker CPF: date of birth decides the cohort/age band;
+    // cpf_opt_in (increased cohort for pre-1995 drivers) may not exist
+    // as a column yet — undefined reads as false/null, never a break.
+    dateOfBirth: row.date_of_birth || null,
+    cpfOptIn: row.cpf_opt_in === true,
+    cpfOptInAt: row.cpf_opt_in_at || null,
   };
 }
 
