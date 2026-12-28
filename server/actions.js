@@ -9,9 +9,22 @@ const store = require('./store');
 const auth = require('./auth');
 const search = require('./search');
 const ai = require('./ai');
+const { createPasswordReset } = require('./password-reset');
 const erp = require('./erp');
 const promotion = require('./promotion');
 const cpf = require('./cpf');
+const { createEmailOtp, emailVerificationRequired } = require('./email-otp');
+
+// Driver sign-up email OTP (2026-12-24): same Resend env as the
+// secure password reset. db adapter over this app's Supabase client.
+const emailOtp = createEmailOtp({
+  db: {
+    select: (table, query) => sb.get(table, query),
+    insert: (table, row) => sb.post(table, row),
+    update: (table, row, query) => sb.patch(table, row, query),
+    remove: (table, query) => sb.del(table, query),
+  },
+});
 
 function err(message, status = 400) {
   const e = new Error(message);
@@ -75,6 +88,16 @@ function requireNotSuspended(driver) {
     err(reason
       ? `Your account is suspended. ${reason}`
       : 'Your account is suspended. Please contact our staff for help.');
+  }
+}
+
+// Email OTP gate (2026-12-24): a NEW driver must verify their email
+// before going online / accepting jobs. Existing drivers are
+// grandfathered — the SQL backfills email_verified_at, and a row read
+// before the column existed has no such key and is never blocked.
+function requireEmailVerified(driver) {
+  if (emailVerificationRequired(driver)) {
+    err('Please verify your email first. Enter the 6-digit code we emailed you, then you can go online.');
   }
 }
 
@@ -787,7 +810,7 @@ async function uploadDriverDocument(body) {
   return driverDocumentStatuses(driver.id);
 }
 
-async function registerDriver(body) {
+async function registerDriver(body, ctx = {}) {
   requireFields(body, ['fullName', 'phone', 'email', 'password', 'modeOfTransport']);
   if (String(body.password).length < 6) err('Your password must be at least 6 characters.');
   const phone = auth.normalizePhone(body.phone);
@@ -866,33 +889,37 @@ async function registerDriver(body) {
     // The Staff app approves them; until then the server refuses
     // duty, job lists and accepts (see requireApproved).
     approved: false,
+    // New drivers must verify email by OTP before jobs (2026-12-24).
+    // Existing drivers were backfilled verified by the SQL.
+    email_verified_at: null,
     password_hash: auth.hashPassword(phone, body.password),
   };
   // CPF opt-in (increased-contribution cohort for drivers born before
-  // 1995). The cpf_opt_in / cpf_opt_in_at columns may not exist yet
-  // (pre-SQL): when the driver opts in, try the insert with them and
-  // retry without on a missing-column error, so sign-up never breaks.
-  // The opt-in is then NOT saved — say so in cpfOptInWarning so admin
-  // can set it later. No opt-in supplied -> columns omitted entirely.
+  // 1995) + email OTP column: either column set may not exist yet
+  // (pre-SQL). Try the full insert, retry dropping whichever optional
+  // columns the DB rejects, so sign-up never breaks.
   const cpfOptIn = body.cpfOptIn === true || body.cpf_opt_in === true;
   let cpfOptInSaved = false;
   let cpfOptInWarning = null;
   let inserted;
-  if (cpfOptIn) {
-    try {
-      inserted = await sb.post('delivery_drivers', {
-        ...row,
-        cpf_opt_in: true,
-        cpf_opt_in_at: new Date().toISOString(),
-      });
-      cpfOptInSaved = true;
-    } catch (e) {
-      if (!isMissingColumnError(e) && !/cpf_opt_in/i.test(String(e.message || ''))) throw e;
-      inserted = await sb.post('delivery_drivers', row);
+  const fullRow = cpfOptIn
+    ? { ...row, cpf_opt_in: true, cpf_opt_in_at: new Date().toISOString() }
+    : row;
+  try {
+    inserted = await sb.post('delivery_drivers', fullRow);
+    cpfOptInSaved = cpfOptIn;
+  } catch (e) {
+    const msg = String((e && e.message) || '');
+    if (!/email_verified_at|cpf_opt_in/.test(msg) && !isMissingColumnError(e)) throw e;
+    const { email_verified_at: _omitOtp, cpf_opt_in: _omitCpf, cpf_opt_in_at: _omitCpfAt, ...rowWithoutOptional } = fullRow;
+    // Keep email_verified_at (OTP gate) if only CPF columns are missing.
+    const retryRow = /cpf_opt_in/.test(msg) && !/email_verified_at/.test(msg)
+      ? { ...row }
+      : rowWithoutOptional;
+    inserted = await sb.post('delivery_drivers', retryRow);
+    if (cpfOptIn) {
       cpfOptInWarning = 'Your CPF opt-in could not be saved yet. Please tell our staff so they can record it.';
     }
-  } else {
-    inserted = await sb.post('delivery_drivers', row);
   }
   const created = inserted && inserted[0] ? inserted[0] : await auth.findDriverByLoginId(phone);
   if (!created) err('Your account could not be created. Please try again.');
@@ -910,28 +937,98 @@ async function registerDriver(body) {
       documentWarnings.push(`${DRIVER_DOCUMENT_TYPES[docType]}: ${e.message}`);
     }
   }
+  // Email the 6-digit verification code now. A send failure (Resend
+  // not configured yet, table SQL not run) never undoes the account —
+  // the driver can tap "Resend code" on the verify screen.
+  let emailVerification = { required: true, sent: false, message: '' };
+  try {
+    const sent = await emailOtp.send({
+      driver: { ...created, email_verified_at: created.email_verified_at ?? null },
+      ip: ctx.ip,
+    });
+    emailVerification = { required: true, sent: Boolean(sent.sent), message: sent.message || '' };
+  } catch (e) {
+    emailVerification = { required: true, sent: false, message: e.message };
+    console.error('[email-otp] sign-up code not sent:', e.message);
+  }
   return {
     driver: auth.publicDriver(created),
     token,
     documentWarnings,
+    emailVerification,
     cpfOptIn,
     cpfOptInSaved,
     cpfOptInWarning,
   };
 }
 
-async function resetDriverPassword(body) {
-  requireFields(body, ['loginId', 'newPassword']);
-  if (String(body.newPassword).length < 6) err('Your new password must be at least 6 characters.');
-  const row = await auth.findDriverByLoginId(body.loginId);
-  if (!row) err('No account was found for that phone number or email.');
-  await sb.patch('delivery_drivers', {
-    password_hash: auth.hashPassword(row.phone, body.newPassword),
-  }, { id: `eq.${row.id}` });
-  // Log straight in with the new password, like the live app.
-  const { token } = await auth.createSession(row.id);
-  const full = await getDriverRowById(row.id);
-  return { driver: auth.publicDriver(full || row), token };
+async function sendDriverEmailOtp(body, ctx = {}) {
+  const { driver } = await requireDriver(body);
+  return emailOtp.send({ driver, ip: ctx.ip });
+}
+
+async function verifyDriverEmailOtp(body) {
+  const { driver } = await requireDriver(body);
+  const result = await emailOtp.verify({ driver, code: body.code });
+  const full = await getDriverRowById(driver.id);
+  return { ...result, driver: auth.publicDriver(full || driver) };
+}
+
+
+// --- Secure email password reset (2026-12-23) ---
+// Direct reset (login id + new password, no proof) is DISABLED: anyone
+// who knew a phone/email could take over the account. Reset now needs
+// the single-use link emailed to the account's registered email.
+const passwordReset = createPasswordReset({
+  db: {
+    select: (t, q) => sb.get(t, q),
+    insert: (t, row) => sb.post(t, row),
+    update: (t, row, q) => sb.patch(t, row, q),
+    remove: (t, q) => sb.del(t, q),
+  },
+  appName: 'SG Delivery',
+  defaultAppUrl: 'https://sg-delivery-driver.onrender.com',
+  roles: {
+    driver: {
+      table: 'delivery_drivers',
+      label: 'driver',
+      // Separate exact-match queries (never an `or` filter built from
+      // user input, which commas/parentheses could bend).
+      find: async (db, loginId) => {
+        const phone = auth.normalizePhone(loginId);
+        const email = auth.normalizeEmail(loginId);
+        if (phone) {
+          const byPhone = await db.select('delivery_drivers', { select: 'id,phone,email', phone: `eq.${phone}`, limit: '1' });
+          if (byPhone && byPhone[0]) return byPhone[0];
+        }
+        if (email.includes('@')) {
+          const byEmail = await db.select('delivery_drivers', { select: 'id,phone,email', email: `eq.${email}`, limit: '1' });
+          if (byEmail && byEmail[0]) return byEmail[0];
+        }
+        return null;
+      },
+      getById: async (db, id) => {
+        const rows = await db.select('delivery_drivers', { select: 'id,phone,email', id: `eq.${id}`, limit: '1' });
+        return rows && rows[0] ? rows[0] : null;
+      },
+      email: (row) => row.email,
+      passwordHash: (row, password) => auth.hashPassword(row.phone, password),
+    },
+  },
+});
+
+async function requestPasswordReset(body, ctx) {
+  return passwordReset.request({ role: 'driver', loginId: body.loginId, ip: ctx && ctx.ip });
+}
+
+async function completePasswordReset(body) {
+  return passwordReset.complete({ token: body.token, newPassword: body.newPassword, expectedRole: 'driver' });
+}
+
+async function resetDriverPassword() {
+  // Disabled 2026-12-23 — see requestPasswordReset above. Old app
+  // versions calling this get a plain refusal, never a reset.
+  err('Password reset now works by email link. Please update the app, tap Forgot password, and use the link sent to your registered email.', 410);
 }
 
 async function logoutDriver(body) {
@@ -1037,6 +1134,7 @@ async function getDriverProfile(body) {
       accountHolderName: rest.account_holder_name,
       onDuty: rest.on_duty,
       approved: rest.approved,
+      emailVerified: !('email_verified_at' in rest) || Boolean(rest.email_verified_at),
       suspended: rest.suspended,
       suspendedReason: rest.suspended_reason,
       subagentId: rest.subagent_id,
@@ -1351,6 +1449,7 @@ async function acceptOrder(body) {
 async function acceptOrderForDriver(body, driver) {
   requireApproved(driver);
   requireNotSuspended(driver);
+  requireEmailVerified(driver);
   const { uuid, rank } = await resolveOrderRef(body);
   const order = await getOrderByUuid(uuid);
   // MAX-3-ACTIVE-JOBS GUARD (server-side, mandatory). Accepted,
@@ -1846,6 +1945,7 @@ async function setDriverDuty(body) {
   // going off duty always works.
   if (onDuty) requireApproved(driver);
   if (onDuty) requireNotSuspended(driver);
+  if (onDuty) requireEmailVerified(driver);
   await sb.patch('delivery_drivers', {
     on_duty: onDuty,
     updated_at: new Date().toISOString(),
@@ -2532,7 +2632,11 @@ async function getDriverRoute(body) {
 const ACTIONS = {
   loginDriver,
   registerDriver,
+  sendDriverEmailOtp,
+  verifyDriverEmailOtp,
   resetDriverPassword,
+  requestPasswordReset,
+  completePasswordReset,
   logoutDriver,
   deleteDriverAccount,
   getDriverProfile,

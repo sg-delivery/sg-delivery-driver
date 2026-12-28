@@ -38,6 +38,15 @@ app.post('/api/:action', async (req, res) => {
   }
 });
 
+// Password-reset links land on /reset-password?token=... — keep the
+// token out of referrers and caches; the client strips it from the
+// address bar as soon as it reads it.
+app.get('/reset-password', (req, res, next) => {
+  res.set('Referrer-Policy', 'no-referrer');
+  res.set('Cache-Control', 'no-store');
+  next();
+});
+
 // Serve the built client (built by the client subagent into client/dist).
 const DIST = path.join(__dirname, '..', 'client', 'dist');
 if (fs.existsSync(path.join(DIST, 'index.html'))) {
