@@ -313,8 +313,10 @@ export const registerDriver = (body) => apiCall('registerDriver', body)
 export const sendDriverEmailOtp = (token) => apiCall('sendDriverEmailOtp', { token })
 export const verifyDriverEmailOtp = (token, code) =>
   apiCall('verifyDriverEmailOtp', { token, code })
-export const resetDriverPassword = (loginId, newPassword) =>
-  apiCall('resetDriverPassword', { loginId, newPassword })
+export const requestPasswordReset = (loginId) =>
+  apiCall('requestPasswordReset', { loginId })
+export const completePasswordReset = (token, newPassword) =>
+  apiCall('completePasswordReset', { token, newPassword })
 export const logoutDriver = (token) => apiCall('logoutDriver', { token })
 export const deleteDriverAccount = (token, password) =>
   apiCall('deleteDriverAccount', { token, password })

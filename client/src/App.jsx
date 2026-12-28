@@ -17,13 +17,16 @@ import {
   normJobTypes,
   normOrder,
   registerDriver,
-  resetDriverPassword,
+  completePasswordReset,
+  requestPasswordReset,
   saveDriverDistance,
   saveDriverLocation,
   saveDriverPreferences,
   saveHeadingHome,
   saveSession,
+  sendDriverEmailOtp,
   setDriverDuty,
+  verifyDriverEmailOtp,
 } from './api'
 import DriverChat from './DriverChat'
 import RefreshButton from './RefreshButton.jsx'
@@ -56,10 +59,12 @@ import {
 } from './autoRefresh'
 import {
   ForgotScreen,
+  ResetPasswordScreen,
   LoginScreen,
   SettingsScreen,
   SetupScreen,
   SignupScreen,
+  VerifyEmailScreen,
 } from './Auth'
 
 const STALE_ACCOUNT_ERROR = 'Driver account not found.'
@@ -195,11 +200,30 @@ export default function App() {
     new URLSearchParams(window.location.search).has('singpass_error')
       ? 'signup'
       : 'login') // setup|settings|login|signup|forgot|pickup|record|wallet|mission|admin|profile|jobtypes|help|feedback
+  // Emailed password-reset link (/reset-password?token=...): capture
+  // the token once and strip it from the address bar/history at once.
+  const [resetLink] = useState(() => {
+    try {
+      if (window.location.pathname !== '/reset-password') return null
+      const t = new URLSearchParams(window.location.search).get('token') || ''
+      window.history.replaceState({}, '', '/')
+      return t
+    } catch {
+      return null
+    }
+  })
+  const [showResetPage, setShowResetPage] = useState(() => resetLink !== null)
+  const resetToken = resetLink || ''
   const [driver, setDriver] = useState(() => getStoredDriver())
   const [signedIn, setSignedIn] = useState(() => Boolean(getToken()))
   const [notice, setNotice] = useState('')
   const [chatLocked, setChatLocked] = useState(false)
   const [chatOrderName, setChatOrderName] = useState('')
+  // Email OTP (2026-12-24): unverified new drivers see the verify
+  // screen first; "Do later" skips to the app with a banner, but Go
+  // Online / Accept stay blocked (server enforces too).
+  const [verifySkipped, setVerifySkipped] = useState(false)
+  const [otpMessage, setOtpMessage] = useState('')
 
   const [onDuty, setOnDuty] = useState(false)
   const [orders, setOrders] = useState([])
@@ -594,6 +618,8 @@ export default function App() {
     const drv = normDriver(data.driver) || data.driver || null
     if (token) saveSession(token, drv)
     setDriver(drv)
+    setVerifySkipped(false)
+    setOtpMessage(data.emailVerification?.message || '')
     setSignedIn(true)
     setNotice('')
     setView('pickup')
@@ -614,7 +640,9 @@ export default function App() {
     const drv = enterSignedIn(data)
     // A new sign-up waits for staff approval: the Pickup tab shows the
     // waiting state, and the message is shown here too right away.
-    if (drv && drv.approved === false) {
+    if (drv && drv.emailVerified === false) {
+      setNotice('Please verify your email with the 6-digit code we sent you.')
+    } else if (drv && drv.approved === false) {
       setNotice('Your account is waiting for approval from our staff. You\'ll be able to go on duty once approved.')
     }
     if (data.documentWarnings && data.documentWarnings.length) {
@@ -622,12 +650,24 @@ export default function App() {
     }
   }
 
-  const handleReset = async (loginId, newPassword) => {
-    await resetDriverPassword(loginId, newPassword)
-    const data = await loginDriver(loginId, newPassword)
-    enterSignedIn(data)
-    setNotice('Password updated — you are now signed in.')
+  const handleRequestReset = async (loginId) => {
+    await requestPasswordReset(loginId)
   }
+
+  const handleCompleteReset = async (token, newPassword) => {
+    await completePasswordReset(token, newPassword)
+  }
+
+  const handleVerifyOtp = async (code) => {
+    const data = await verifyDriverEmailOtp(getToken(), code)
+    const drv = normDriver(data.driver) || { ...driver, emailVerified: true }
+    saveSession(getToken(), drv)
+    setDriver(drv)
+    setVerifySkipped(false)
+    setNotice('Email verified. Thank you!')
+  }
+
+  const handleResendOtp = async () => sendDriverEmailOtp(getToken())
 
   const handleLogout = useCallback(async (msg) => {
     const token = getToken()
@@ -671,6 +711,12 @@ export default function App() {
     // Suspended drivers cannot go online — the server refuses it too.
     if (next && driver?.suspended === true) {
       setNotice(suspendedMessage(driver))
+      return
+    }
+    // Unverified email cannot go online — bring back the verify screen.
+    if (next && driver?.emailVerified === false) {
+      setVerifySkipped(false)
+      setNotice('Please verify your email first, then you can go online.')
       return
     }
     try {
@@ -727,6 +773,7 @@ export default function App() {
   // Staff suspension: a missing flag (older saved session) counts as
   // not suspended, so existing drivers keep working.
   const isSuspended = driver?.suspended === true
+  const isEmailVerified = driver?.emailVerified !== false
 
   // ---- render ----
 
@@ -767,6 +814,16 @@ export default function App() {
     )
   }
 
+  if (showResetPage) {
+    return (
+      <ResetPasswordScreen
+        token={resetToken}
+        onCompleteReset={handleCompleteReset}
+        onGoLogin={() => { setShowResetPage(false); setView('login') }}
+      />
+    )
+  }
+
   if (view === 'setup' || (settings && !settings.configured)) {
     return (
       <SetupScreen
@@ -786,7 +843,7 @@ export default function App() {
       return <SignupScreen onSignup={handleSignup} onGoLogin={() => setView('login')} notice={notice} />
     }
     if (view === 'forgot') {
-      return <ForgotScreen onReset={handleReset} onGoLogin={() => setView('login')} />
+      return <ForgotScreen onRequestReset={handleRequestReset} onGoLogin={() => setView('login')} />
     }
     return (
       <LoginScreen
@@ -795,6 +852,19 @@ export default function App() {
         onGoForgot={() => setView('forgot')}
         onGoSettings={() => setView('settings')}
         notice={notice}
+      />
+    )
+  }
+
+  if (signedIn && !isEmailVerified && !verifySkipped) {
+    return (
+      <VerifyEmailScreen
+        email={driver?.email || ''}
+        initialMessage={otpMessage}
+        onVerify={handleVerifyOtp}
+        onResend={handleResendOtp}
+        onLater={() => setVerifySkipped(true)}
+        onSignOut={() => handleLogout()}
       />
     )
   }
@@ -874,6 +944,23 @@ export default function App() {
                 Enable notifications
               </button>
             )}
+          </div>
+        </div>
+      )}
+
+      {signedIn && !isEmailVerified && (
+        <div className="bg-red-50 border-b border-red-200">
+          <div className="max-w-2xl mx-auto flex items-center justify-between gap-2 px-4 py-2">
+            <span className="text-xs font-semibold text-red-800">
+              ✉️ Verify your email to go online and take jobs.
+            </span>
+            <button
+              type="button"
+              onClick={() => setVerifySkipped(false)}
+              className="rounded-full bg-brand-600 text-white px-3 py-1.5 text-xs font-bold shrink-0"
+            >
+              Verify now
+            </button>
           </div>
         </div>
       )}
