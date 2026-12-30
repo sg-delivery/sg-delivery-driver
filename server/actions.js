@@ -211,8 +211,8 @@ async function shapeOrder(row, rank) {
   const priceCents = row.price != null ? Math.round(Number(row.price) * 100) : null;
   const fareCents = row.fare_cents != null ? row.fare_cents : priceCents;
   const isCard = String(row.payment_method || '').toLowerCase() === 'card';
-  const discountMatch = /^promo15:(\d+)$/.exec(String(row.vehicle_type || ''));
-  const discountCents = discountMatch ? Number(discountMatch[1]) : 0;
+  const discountMatch = /^promo15:(?:([A-Z0-9]+):)?(\d+)$/.exec(String(row.vehicle_type || ''));
+  const discountCents = discountMatch ? Number(discountMatch[2]) : 0;
   const discountedFareCents = fareCents != null ? fareCents - discountCents : priceCents;
   const cardFeeCents = isCard && priceCents != null && discountedFareCents != null ? Math.max(0, priceCents - discountedFareCents) : 0;
   return {
@@ -237,7 +237,7 @@ async function shapeOrder(row, rank) {
     originalFareCents: fareCents,
     discountCents,
     discountedFareCents,
-    promoCode: discountCents > 0 ? 'NEWYEAR15' : '',
+    promoCode: discountCents > 0 ? (discountMatch && discountMatch[1] ? discountMatch[1] : 'NEWYEAR15') : '',
     collectCents: isCard ? 0 : discountedFareCents,
     cardFeeCents,
     totalCents: priceCents,
@@ -372,7 +372,7 @@ function driverShareCents(fareCents) {
 // Cash and card both count as gross; cash already collected by the
 // driver does not reduce CPF.
 function orderDiscountCents(row) {
-  const m = /^promo15:(\d+)$/.exec(String((row && row.vehicle_type) || ''));
+  const m = /^promo15:(?:[A-Z0-9]+:)?(\d+)$/.exec(String((row && row.vehicle_type) || ''));
   return m ? Number(m[1]) : 0;
 }
 
