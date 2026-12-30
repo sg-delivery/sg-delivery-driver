@@ -44,6 +44,7 @@ import {
   OrderPreferencesPanel,
 } from './Preferences'
 import { filterAvailableJobs } from './availableJobs'
+import { updateAppBadge, androidNotify, requestAndroidNotifications, syncAndroidJobWatcher } from './appBadge'
 import {
   createAlertTracker,
   resetAlertTracker,
@@ -114,8 +115,9 @@ function unlockNewJobSound() {
 // System notification for a new job (only when permission granted).
 // tag + renotify:false means the same job never alerts twice.
 // No vibration (Jayson, 24 Dec 2026): banner + sound + voice only.
-function showNewJobNotification(fresh, onOpen) {
+function showNewJobNotification(fresh, onOpen, availableCount) {
   try {
+    const first0=fresh[0]; const title0=fresh.length>1?`${fresh.length} new jobs!`:`New job! ${first0.sgNumber||''}`.trim(); if(androidNotify(title0,`Pickup ${shortPickupArea(first0.pickupAddress)} · S$${spokenFare(first0.fareCents)}`,availableCount??fresh.length)) return
     if (!('Notification' in window) || window.Notification.permission !== 'granted') return
     const first = fresh[0]
     const title =
@@ -450,6 +452,13 @@ export default function App() {
     if (!onDuty) resetAlertTracker(alertTrackerRef.current)
   }, [onDuty])
 
+  // Icon badge = matching Available jobs while On Duty (0 off duty).
+  useEffect(() => {
+    const count = signedIn && onDuty ? filterAvailableJobs(orders,{enabledJobTypes,preferences,headingHome,gps}).length : 0
+    updateAppBadge(count)
+  }, [signedIn,onDuty,orders,enabledJobTypes,preferences,headingHome,gps])
+  useEffect(()=>{ syncAndroidJobWatcher(signedIn?getToken():'', signedIn&&onDuty) },[signedIn,onDuty])
+
   useEffect(() => {
     if (!onDuty || !ordersUpdatedAt) return
     const available = filterAvailableJobs(orders, {
@@ -477,11 +486,11 @@ export default function App() {
       setView('pickup')
       setHighlightJobId(job.id)
       setNewJob(null)
-    })
+    }, available.length)
   }, [orders, ordersUpdatedAt, onDuty, voiceOn, enabledJobTypes, preferences, headingHome, gps])
 
   const enableNotifications = async () => {
-    unlockNewJobSound()
+    unlockNewJobSound(); requestAndroidNotifications()
     try {
       if ('Notification' in window && window.Notification.permission === 'default') {
         await window.Notification.requestPermission()
