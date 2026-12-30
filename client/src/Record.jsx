@@ -172,7 +172,7 @@ function ErpSection({ order, onChanged }) {
       <div className="text-xs font-bold text-amber-800">ERP — Electronic Road Pricing</div>
       <div className="mt-2 text-sm space-y-1">
         <div className="flex justify-between">
-          <span className="text-gray-500">Fare{discount > 0 ? ` (full ${fmtCents(fullFare)}, NEWYEAR15 -${fmtCents(discount)})` : ''}</span>
+          <span className="text-gray-500">Fare{discount > 0 ? ` (full ${fmtCents(fullFare)}, ${order.promoCode || 'SG15'} -${fmtCents(discount)})` : ''}</span>
           <span className="font-semibold">{fmtCents(fare)}</span>
         </div>
         <div className="flex justify-between">
@@ -351,7 +351,7 @@ function WorkingCard({ order, gps, highlighted, onChanged, onOpenAdminChat }) {
         <div>
           <div className="text-xs text-gray-500">{order.sgNumber}</div>
           <div className="font-bold text-lg">{fmtCents(order.fareCents)}</div>
-          {(order.discountCents || 0) > 0 && <div className="text-xs font-semibold text-green-700">NEWYEAR15 -{fmtCents(order.discountCents)} · Collect {String(order.paymentMethod||'').toLowerCase()==='card' ? 'S$0.00 fare (card paid)' : fmtCents(order.discountedFareCents ?? order.fareCents)} · Payout on full fare</div>}
+          {(order.discountCents || 0) > 0 && <div className="text-xs font-semibold text-green-700">{order.promoCode || 'SG15'} -{fmtCents(order.discountCents)} · Collect {String(order.paymentMethod||'').toLowerCase()==='card' ? 'S$0.00 fare (card paid)' : fmtCents(order.discountedFareCents ?? order.fareCents)} · Payout on full fare</div>}
           <div className="text-xs text-gray-500">
             {order.pickupAt ? `Pickup ${formatDateTime(order.pickupAt)} · ` : ''}
             {statusLabel(order.status)}
