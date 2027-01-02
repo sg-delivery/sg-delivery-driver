@@ -9,6 +9,7 @@ const store = require('./store');
 const auth = require('./auth');
 const search = require('./search');
 const ai = require('./ai');
+const holding = require('./holding-reply');
 const { createPasswordReset } = require('./password-reset');
 const erp = require('./erp');
 const promotion = require('./promotion');
@@ -2336,6 +2337,20 @@ async function sendDriverAdminMessage(body) {
 // LLM reply otherwise; any LLM failure just flags the chat for the
 // admin and invents nothing. Re-reads the conversation first so an
 // admin who stepped in meanwhile still silences the auto-reply.
+// One safe holding reply per burst when the LLM cannot answer.
+// Plain "Admin" to the driver (sender assistant, no AI label in text).
+async function postDriverHoldingReplyOnce(convId) {
+  try {
+    const rows = await sb.get('delivery_admin_messages', {
+      select: 'sender,body', conversation_id: `eq.${convId}`,
+      order: 'created_at.desc', limit: '20',
+    });
+    if (!holding.shouldSendHoldingReply((rows || []).slice().reverse())) return null;
+  } catch { /* history read failed: still acknowledge once */ }
+  await sb.post('delivery_admin_messages', { conversation_id: convId, sender: 'assistant', body: holding.HOLDING_REPLY });
+  return holding.HOLDING_REPLY;
+}
+
 async function runDriverAdminAutoReply(conversationId, driver, text) {
   let conv = null;
   try {
@@ -2369,8 +2384,9 @@ async function runDriverAdminAutoReply(conversationId, driver, text) {
       needsAdmin = true;
       await sb.post('delivery_admin_messages', { conversation_id: convId, sender: 'assistant', body: reply });
     } else if (!ai.llmConfig().apiKey) {
-      // No LLM key: auto-reply is off. Store, flag, invent nothing.
+      // No LLM key: one holding reply, flag for admin, invent nothing.
       needsAdmin = true;
+      reply = await postDriverHoldingReplyOnce(convId);
     } else {
       const orders = await sb.get('delivery_orders', {
         select: 'id,status,vehicle,delivery_speed,pickup_address,dropoff_address,fare_cents,price,driver_name,payment_method,customer_name,created_at',
@@ -2403,12 +2419,14 @@ async function runDriverAdminAutoReply(conversationId, driver, text) {
       } else {
         console.log('[ai] auto-reply empty for conversation', convId, '- flagged for admin');
         needsAdmin = true;
+        reply = await postDriverHoldingReplyOnce(convId);
       }
     }
   } catch (e) {
-    // LLM failure: flag for the admin, never invent a reply.
+    // LLM failure/timeout: one holding reply, flag, invent nothing.
     console.error('[ai] auto-reply failed for conversation', convId, '- flagged for admin:', e && e.message ? e.message : String(e));
     needsAdmin = true;
+    try { reply = await postDriverHoldingReplyOnce(convId); } catch { /* flag below still applies */ }
   }
   try {
     if (needsAdmin !== Boolean(conv.needs_admin)) {
